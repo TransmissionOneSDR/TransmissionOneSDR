@@ -1,0 +1,170 @@
+0	0	RelativeWheel	176	1	63	65	VFO Tune Step
+1	0	AbsoluteKnob	176	2	127	127	RX Mode Select
+2	0	AbsoluteKnob	176	3	127	127	Band Select
+3	0	AbsoluteKnob	176	4	127	127	Tuning Step Select
+4	0	Button	176	5	127	127	RIT On/Off
+5	0	AbsoluteKnob	176	6	127	127	RIT Offset
+6	0	Button	176	7	127	127	Split On/Off
+7	0	Button	176	8	127	127	Quick Split
+8	0	Button	176	9	127	127	VFO Sync (RX1<->RX2)
+9	0	AbsoluteKnob	178	1	127	127	AGC Mode Select
+10	0	AbsoluteKnob	178	2	127	127	RX Filter Width
+11	0	Button	178	3	127	127	Squelch On/Off
+12	0	AbsoluteKnob	178	4	127	127	Squelch Threshold
+13	0	Button	178	5	127	127	Noise Blanker 1 On/Off
+14	0	Button	178	6	127	127	Noise Blanker 2 On/Off
+15	0	Button	178	7	127	127	Noise Reduction On/Off
+16	0	Button	178	8	127	127	Step Attenuator On/Off
+17	0	AbsoluteKnob	178	9	127	127	Step Attenuator Level
+18	0	Button	178	10	127	127	Add Notch At Cursor
+19	0	Button	178	11	127	127	Delete Selected Notch
+20	0	Button	178	12	127	127	Manual Notch Filter On/Off
+21	0	AbsoluteKnob	179	1	127	127	RX1 Volume
+22	0	AbsoluteKnob	179	2	127	127	RX2 Volume
+23	0	Button	180	1	127	127	PTT On/Off
+24	0	Button	180	2	127	127	TUNE On/Off
+25	0	AbsoluteKnob	180	3	127	127	TX Power
+26	0	AbsoluteKnob	180	4	127	127	TX Mode Select
+27	0	AbsoluteKnob	181	1	127	127	Mic Gain
+28	0	Button	181	2	127	127	Leveler On/Off
+29	0	AbsoluteKnob	181	3	127	127	Leveler Top
+30	0	Button	181	4	127	127	Compressor On/Off
+31	0	AbsoluteKnob	181	5	127	127	Compressor Gain
+32	0	Button	181	6	127	127	Phase Rotator On/Off
+33	0	Button	181	7	127	127	CFC On/Off
+34	0	Button	181	8	127	127	DEXP On/Off
+35	0	Button	181	9	127	127	PureSignal On/Off
+36	0	Button	182	1	127	127	Recall VFO Favorite
+37	0	Button	185	1	127	127	Antenna Switch Connect
+38	0	Button	185	2	127	127	Amplifier Connect
+39	0	Button	176	10	127	127	AGC On/Off (Off<->Medium)
+40	0	Button	176	11	127	127	Band Step Up
+41	0	Button	176	12	127	127	Band Step Down
+42	0	Button	176	13	127	127	Mode Step Up
+43	0	Button	176	14	127	127	Mode Step Down
+44	0	Button	178	13	127	127	Filter Width Step Narrow
+45	0	Button	178	14	127	127	Filter Width Step Wide
+46	0	RelativeWheel	178	15	63	65	RX Filter Width (wheel)
+47	0	RelativeWheel	176	15	63	65	RIT Offset (wheel)
+48	0	RelativeWheel	176	16	63	65	RX2 VFO Tune Step
+49	0	Button	176	17	127	127	Copy VFO A Freq to B
+50	0	Button	176	18	127	127	Copy VFO B Freq to A
+51	0	Button	180	5	127	127	VOX On/Off
+52	0	Button	185	3	127	127	Radio Connect/Disconnect
+53	1	Button	176	19	127	127	RX Mode Select (direct)
+54	5	Button	176	20	127	127	Band Select (direct)
+55	3	Button	176	21	127	127	AGC Mode Select (direct)
+56	0	Button	178	16	127	127	Spectral Noise Blanker On/Off
+57	0	Button	178	17	127	127	Auto Notch Filter On/Off
+58	0	AbsoluteKnob	181	10	127	127	ALC Decay
+59	0	AbsoluteKnob	181	11	127	127	ALC Max Gain
+60	0	AbsoluteKnob	181	12	127	127	ALC Attack
+61	0	AbsoluteKnob	181	13	127	127	ALC Hang
+62	0	AbsoluteKnob	181	14	127	127	VOX Threshold
+63	0	AbsoluteKnob	181	15	127	127	VOX Hang Delay
+64	0	AbsoluteKnob	181	16	127	127	TX Bandpass Window
+65	0	Button	181	17	127	127	TX EQ On/Off
+66	0	AbsoluteKnob	181	18	127	127	TX EQ Preamp
+67	0	AbsoluteKnob	181	19	127	127	TX EQ Band Gain
+68	0	Button	178	18	127	127	RX EQ On/Off
+69	0	AbsoluteKnob	178	19	127	127	RX EQ Preamp
+70	0	AbsoluteKnob	178	20	127	127	RX EQ Band Gain
+71	0	Button	178	21	127	127	Binaural On/Off
+72	0	Button	178	22	127	127	Multi-Peak Filter On/Off
+73	0	AbsoluteKnob	178	23	127	127	Multi-Peak Mark Freq
+74	0	AbsoluteKnob	178	24	127	127	Multi-Peak Space Freq
+75	0	AbsoluteKnob	178	25	127	127	Multi-Peak Bandwidth
+76	0	Button	178	26	127	127	Multi-Peak CW APF Mode On/Off
+77	0	Button	180	6	127	127	CTCSS Encode On/Off
+78	0	AbsoluteKnob	180	7	127	127	CTCSS Encode Tone
+79	0	Button	178	27	127	127	CTCSS Decode On/Off
+80	0	AbsoluteKnob	178	28	127	127	CTCSS Decode Tone
+81	0	Button	178	29	127	127	FM Squelch On/Off
+82	0	AbsoluteKnob	178	30	127	127	FM Squelch Threshold
+83	0	Button	185	4	127	127	Antenna Port Select (direct)
+84	5	Button	185	5	127	127	Amplifier Band Select (direct)
+85	0	Button	182	2	127	127	Store VFO Favorite
+86	0	Button	182	3	127	127	Clear VFO Favorite
+87	0	AbsoluteKnob	183	1	127	127	RX1 Spectrum Zoom
+88	0	AbsoluteKnob	183	2	127	127	RX2 Spectrum Zoom
+90	0	Button	176	22	127	127	RIT Clear
+91	0	Button	176	23	127	127	Swap VFO A and B
+92	0	Button	176	24	127	127	Tuning Step Up
+93	0	Button	176	25	127	127	Tuning Step Down
+94	0	Button	176	26	127	127	VFO A Up 100 kHz
+95	0	Button	176	27	127	127	VFO A Down 100 kHz
+96	0	Button	176	28	127	127	VFO B Up 100 kHz
+97	0	Button	176	29	127	127	VFO B Down 100 kHz
+98	0	Button	177	1	127	127	RX2 On/Off
+99	0	Button	177	2	127	127	RX2 Band Up
+100	0	Button	177	3	127	127	RX2 Band Down
+101	5	Button	177	4	127	127	RX2 Band Select (direct)
+102	0	Button	177	5	127	127	RX2 Mode Next
+103	0	Button	177	6	127	127	RX2 Mode Previous
+104	1	Button	177	7	127	127	RX2 Mode Select (direct)
+105	0	Button	177	8	127	127	RX2 Filter Wider
+106	0	Button	177	9	127	127	RX2 Filter Narrower
+107	0	Button	177	10	127	127	RX2 AGC Mode Up
+108	0	Button	177	11	127	127	RX2 AGC Mode Down
+109	0	Button	177	12	127	127	RX2 Noise Reduction On/Off
+110	0	Button	177	13	127	127	RX2 Noise Reduction 2 On/Off
+111	0	Button	177	14	127	127	RX2 Spectral Noise Blanker On/Off
+112	0	Button	177	15	127	127	RX2 Auto Notch On/Off
+113	0	Button	177	16	127	127	RX2 Squelch On/Off
+114	0	Button	177	17	127	127	RX2 Auto AGC On/Off
+115	0	Button	178	31	127	127	Noise Reduction 2 On/Off
+116	0	Button	178	32	127	127	Neural Noise Reduction On/Off
+117	0	Button	178	33	127	127	Auto AGC On/Off
+118	0	Button	178	34	127	127	AGC Mode Up
+119	0	Button	178	35	127	127	AGC Mode Down
+120	0	Button	183	3	127	127	Spectrum Zoom In
+121	0	Button	183	4	127	127	Spectrum Zoom Out
+122	0	Button	183	5	127	127	Spectrum Pan Centre
+123	0	Button	180	8	127	127	TX Monitor On/Off
+124	0	Button	180	9	127	127	Two-Tone Test On/Off (transmits)
+125	0	Button	184	1	127	127	VAC On/Off
+126	0	Button	184	2	127	127	VAC 2 On/Off
+127	0	Button	189	1	127	127	More Wheel Movement per Tuning Step
+128	0	Button	189	2	127	127	Less Wheel Movement per Tuning Step
+129	0	Button	189	3	127	127	VFO Wheel Sensitivity High/Low
+130	0	Button	189	4	127	127	Swap VFO Wheels (A/B)
+131	0	AbsoluteKnob	178	36	127	127	Filter Shift
+132	0	AbsoluteKnob	178	37	127	127	AGC Level
+133	0	AbsoluteKnob	177	18	127	127	RX2 AGC Level
+134	0	AbsoluteKnob	177	19	127	127	RX2 AGC Mode
+135	0	AbsoluteKnob	177	20	127	127	RX2 Squelch Level
+136	0	AbsoluteKnob	177	21	127	127	RX2 Stereo Balance
+137	0	AbsoluteKnob	183	6	127	127	Spectrum Pan
+138	0	AbsoluteKnob	181	20	127	127	DEXP Threshold
+139	0	AbsoluteKnob	180	10	127	127	TX Monitor Level
+140	0	AbsoluteKnob	180	11	127	127	TUNE Power
+141	0	AbsoluteKnob	180	12	127	127	CW Send Speed
+142	0	AbsoluteKnob	184	3	127	127	VAC RX Gain
+143	0	AbsoluteKnob	184	4	127	127	VAC TX Gain
+144	0	AbsoluteKnob	184	5	127	127	VAC 2 RX Gain
+145	0	AbsoluteKnob	184	6	127	127	VAC 2 TX Gain
+146	0	RelativeWheel	179	3	63	65	RX1 Volume (wheel)
+147	0	RelativeWheel	179	4	63	65	RX2 Volume (wheel)
+148	0	RelativeWheel	180	13	63	65	TX Power (wheel)
+149	0	RelativeWheel	178	38	63	65	AGC Level (wheel)
+150	0	RelativeWheel	177	22	63	65	RX2 AGC Level (wheel)
+151	0	RelativeWheel	183	7	63	65	Spectrum Zoom (wheel)
+152	0	RelativeWheel	183	8	63	65	Spectrum Pan (wheel)
+153	0	RelativeWheel	180	14	63	65	CW Send Speed (wheel)
+154	0	Button	185	6	127	127	Amplifier Operate/Standby
+155	1	Button	185	7	127	127	Amplifier Gain Select (direct)
+156	0	Button	185	8	127	127	Amplifier Band Up
+157	0	Button	185	9	127	127	Amplifier Band Down
+158	0	Button	185	10	127	127	Amplifier Clear Alarms
+159	0	Button	185	11	127	127	Antenna Switch Auto/Manual
+160	0	Button	185	12	127	127	Antenna Next
+161	0	Button	185	13	127	127	Antenna Previous
+162	0	Button	186	1	127	127	Rotator Stop
+163	0	Button	186	2	127	127	Rotator Turn Right (step)
+164	0	Button	186	3	127	127	Rotator Turn Left (step)
+165	0	Button	186	4	127	127	Rotator Go to Heading (preset)
+166	0	Button	187	1	127	127	Receive Recording Start/Stop
+167	30	Button	187	2	127	127	Instant Replay
+168	0	Button	187	3	127	127	Instant Replay Stop
+169	1	Button	188	1	127	127	Voice Keyer Play Clip (transmits)
+170	0	Button	188	2	127	127	Voice Keyer Stop

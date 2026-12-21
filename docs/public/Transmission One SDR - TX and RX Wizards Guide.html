@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transmission One SDR - TX and RX Wizards Guide</title>
+<style>
+  @page { size: A4; margin: 17mm 16mm 18mm 16mm; }
+  :root { --navy:#0b1f3a; --blue:#1479d4; --cyan:#10a7d8; --soft:#eef5fc; --ink:#1c2733; --muted:#5a6b7c; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.55; margin: 0; }
+  .cover { text-align:center; padding-top: 22mm; page-break-after: always; }
+  .cover img { width: 130mm; max-width:100%; }
+  .cover h1 { font-size: 26pt; color: var(--navy); margin: 14mm 0 2mm; }
+  .cover h2 { font-size: 14pt; font-weight: 400; color: var(--blue); margin: 0 0 20mm; border: 0; }
+  .cover p { color: var(--muted); margin: 1mm 0; }
+  h1 { color: var(--navy); font-size: 19pt; margin: 0 0 3mm; padding-top: 2mm; border-bottom: 3px solid var(--blue); padding-bottom: 1.5mm; }
+  h2 { color: var(--blue); font-size: 13pt; margin: 6mm 0 2mm; }
+  h3 { color: var(--navy); font-size: 11pt; margin: 4mm 0 1mm; }
+  p { margin: 0 0 3mm; }
+  ul, ol { margin: 0 0 3mm 6mm; padding: 0; }
+  li { margin-bottom: 1.2mm; }
+  .chapter { page-break-before: always; }
+  .tip, .warn, .note { padding: 2.5mm 4mm; border-radius: 2mm; margin: 3mm 0; break-inside: avoid; font-size: 10pt; }
+  .tip  { background: var(--soft); border-left: 4px solid var(--cyan); }
+  .warn { background:#fdecea; border-left: 4px solid #d9483b; }
+  .note { background:#fff8e6; border-left: 4px solid #e0a800; }
+  .tip b:first-child, .warn b:first-child, .note b:first-child { text-transform: uppercase; font-size: 8.5pt; letter-spacing: .05em; display:block; margin-bottom: .5mm; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; font-size: 10pt; break-inside: avoid; }
+  th { background: var(--navy); color:#fff; text-align:left; padding: 1.6mm 3mm; font-weight:600; }
+  td { padding: 1.6mm 3mm; border-bottom: 1px solid #dde7f1; vertical-align: top; }
+  td:first-child { font-weight: 600; color: var(--navy); width: 38mm; }
+  .btn { background:#1c2733; color:#fff; border-radius: 1.2mm; padding: 0 2mm; font-size: 9.5pt; font-weight: 600; white-space: nowrap; }
+  .steps { counter-reset: s; list-style: none; margin-left: 0; }
+  .steps li { counter-increment: s; padding-left: 9mm; position: relative; }
+  .steps li::before { content: counter(s); position:absolute; left:0; top:0; width: 6mm; height: 6mm; border-radius: 50%; background: var(--blue); color:#fff; font-weight:700; font-size: 9pt; text-align:center; line-height: 6mm; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <img src="../../branding/Transmission One SDR.png" alt="Transmission One SDR">
+  <h1>TX Mic Wizard &amp; RX EQ Wizard</h1>
+  <h2>Automatic microphone and receive-audio calibration</h2>
+  <p>Version 0.1.0</p>
+  <p>by 68CT080</p>
+  <p style="margin-top:14mm">Free software under the GNU General Public License, version 3 or later</p>
+</div>
+
+<!-- Introduction ------------------------------------------------------------------------------------------------->
+<div>
+<h1>Two wizards, two different jobs</h1>
+<p>Transmission One SDR has two setup wizards that both work the same way: they listen or measure for a few seconds,
+then show you a <b>Current vs Suggested</b> comparison. Nothing on the radio changes until you tick the boxes you
+want and click <span class="btn">Apply</span>. They never guess silently, and neither one ever transmits.</p>
+<ul>
+  <li>The <b>TX Mic Wizard</b> (<b>View &gt; TX Mic Wizard</b>) corrects <b>your voice going out</b> - microphone
+  gain, equaliser, leveler, compression and limiting - by having you speak a few sentences.</li>
+  <li>The <b>RX EQ Wizard</b> (<b>View &gt; RX EQ Wizard</b>) corrects <b>what you hear coming in</b> - your
+  headphones, speakers and room - the same idea as a home-cinema receiver's own "room correction" wizard, using a
+  microphone to measure test tones played back through your speakers.</li>
+</ul>
+<div class="note"><b>Run each wizard again after a change</b>A different microphone, headset, room, or transmit
+bandwidth/mode is a different situation - re-run the relevant wizard rather than assuming an old result still
+applies.</div>
+</div>
+
+<!-- TX Mic Wizard ------------------------------------------------------------------------------------------------>
+<div class="chapter">
+<h1>TX Mic Wizard</h1>
+<p>Open it from <b>View &gt; TX Mic Wizard</b>. It records a few seconds of your microphone, then runs that
+recording through a private copy of the <b>entire</b> transmit audio chain - Mic Gain, Graphic EQ, Leveler, CFC,
+Compressor and ALC, in the real order the radio itself processes them - measuring the actual result after each
+stage before working out the next one. That is why, unlike a simple one-shot analysis, its Leveler/CFC/Compressor
+suggestions already account for what your suggested EQ will do to the signal first.</p>
+
+<div class="tip"><b>It never transmits</b>Recording your microphone for this wizard does not key the radio and does
+not send anything over the air. It is exactly as safe to run as talking into a switched-off microphone.</div>
+
+<h2>Running it</h2>
+<ol class="steps">
+  <li>Open <b>View &gt; TX Mic Wizard</b>.</li>
+  <li>Click <span class="btn">Record 6 Seconds</span> and speak a few normal sentences, at your usual distance from
+  the microphone and your usual speaking volume.</li>
+  <li>Wait for <b>Analyzing...</b> to finish - a few seconds while the chain simulation runs.</li>
+  <li>Read the <b>Current vs Suggested</b> comparison for Mic Gain, Leveler, CFC, Compressor + ALC Max Gain, and the
+  suggested EQ curve shape.</li>
+  <li>Untick anything you do not want to change yet (every group has its own <b>Apply</b> checkbox, all ticked by
+  default).</li>
+  <li>Click <span class="btn">Apply Selected</span>. The window shows a confirmation of exactly what was written;
+  the authoritative place to see the live values afterwards is <b>Settings &gt; Transmit &gt; TX</b> (the Graphic EQ is under <b>Transmit &gt; TX Processing</b>, or open it floating with <b>View &gt; TX Graphic EQ</b>).</li>
+</ol>
+
+<h2>Understanding the suggestions</h2>
+<table>
+  <tr><th>Group</th><th>What it means</th></tr>
+  <tr><td>Mic Gain</td><td>An absolute level, worked out from how loud your raw microphone actually is - not a
+  nudge on top of whatever gain you already had set.</td></tr>
+  <tr><td>Graphic EQ</td><td>A shape (not a suggested preamp change) that flattens out any bands your voice/room/
+  microphone combination is over- or under-representing.</td></tr>
+  <tr><td>Leveler</td><td>Suggested on, with a ceiling worked out from your post-EQ recording's own average level.</td></tr>
+  <tr><td>CFC</td><td>Suggested on, keeping the proven default curve's shape and only scaling its overall depth up
+  or down to suit how much dynamic range your recording still has left after the Leveler.</td></tr>
+  <tr><td>Compressor + ALC Max Gain</td><td>Only suggested on if your recording - measured AFTER the Leveler and
+  CFC have already run - still shows enough peak-to-average spread to benefit from it. A calm, already-leveled
+  recording may correctly suggest leaving the compressor off.</td></tr>
+</table>
+
+<div class="note"><b>Different bandwidths and modes</b>The wizard already replicates your currently-selected TX
+mode, bandwidth and DEXP/CESSB state while it measures, so a result taken while set to a narrow CW filter will
+differ from one taken on a wide SSB filter - re-run it after changing bandwidth or mode rather than reusing an old
+result.</div>
+</div>
+
+<!-- RX EQ Wizard ------------------------------------------------------------------------------------------------->
+<div class="chapter">
+<h1>RX EQ Wizard</h1>
+<p>Open it from <b>View &gt; RX EQ Wizard</b>. Unlike the TX Mic Wizard, this one has nothing to do with the radio
+at all - it plays a short test tone through your <b>current speakers or headphones</b>, one frequency band at a
+time, and measures what your microphone actually picks up. It then suggests a shape for <b>RX1's Graphic EQ</b>
+that flattens out whatever your particular speakers/headphones/room are doing to the sound - the same idea as a
+home-cinema receiver's own room-correction wizard, just for the ten bands of the RX Graphic EQ instead of a whole
+surround system.</p>
+
+<div class="tip"><b>Works with or without a radio connected</b>This wizard opens its own microphone and speaker
+connection - it does not need the Hermes Lite 2 connected or powered on to run.</div>
+
+<h2>Before you start</h2>
+<ul>
+  <li>Check <b>Settings &gt; Audio</b> has the output device (speakers/headphones) and input device (microphone)
+  you actually want calibrated selected.</li>
+  <li>Put the microphone where your ears normally are when you listen - on a headset boom, or on a stand near your
+  normal listening position for speakers.</li>
+  <li>Keep the room as quiet as you reasonably can - background noise (fans, other people talking, music) will be
+  picked up as if it were part of the speaker's own response.</li>
+</ul>
+
+<h2>Running it</h2>
+<ol class="steps">
+  <li>Open <b>View &gt; RX EQ Wizard</b>.</li>
+  <li>Click <span class="btn">Start Calibration</span>. This immediately resets RX1's Graphic EQ to flat and mutes
+  RX1's volume for the duration, so the measurement starts from a clean baseline and nothing else bleeds into the
+  microphone while it runs.</li>
+  <li>Stay quiet and let it run - it plays ten short tones in turn (about 18 seconds total), showing which band it
+  is testing as it goes. RX1's volume restores automatically the moment it finishes.</li>
+  <li>When it finishes, the suggested RX1 Graphic EQ shape is shown as a curve.</li>
+  <li>Untick <b>Apply</b> if you decide not to use the result, otherwise click <span class="btn">Apply</span> -
+  this writes the suggested curve to BOTH RX1's and RX2's Graphic EQ and switches both on (the measurement itself
+  is always taken via RX1's own listening path, but the result is applied to both receivers on the assumption you
+  listen to both through the same speakers/headphones/room). The authoritative place to see the live values
+  afterwards is <b>Settings &gt; Receive &gt; RX1 / RX2 Graphic EQ</b>, or open it in its own window with <b>View &gt; RX1 Graphic EQ</b>. RX2's equaliser always follows RX1's, so there is only one set of bands to look at.</li>
+</ol>
+
+<div class="note"><b>What it does not touch</b>This wizard writes RX1's AND RX2's Graphic EQ band gains (RX1
+reset to flat at the start of calibration; both set to the suggested shape and switched on if you click Apply)
+and RX1's volume (muted for the run, restored after) - it never touches the preamp/anchor gain, any radio
+setting, or any TX setting.</div>
+
+<div class="warn"><b>If calibration fails immediately</b>A "Calibration failed" message means the selected audio
+output or input device could not be opened at all - check <b>Settings &gt; Audio</b> has a real, currently-plugged-
+in device selected for both.</div>
+</div>
+
+</body>
+</html>

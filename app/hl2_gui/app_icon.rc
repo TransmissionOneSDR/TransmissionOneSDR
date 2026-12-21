@@ -1,0 +1,3 @@
+// Windows application icon (Transmission One SDR logo), embedded in hl2_gui.exe. Explorer, the taskbar, the Start Menu / Desktop
+// shortcuts and every Qt window use the first icon resource, so it must stay ID 1.
+1 ICON "icon.ico"

@@ -1,0 +1,37 @@
+# Build output
+/build/
+/build-ninja/
+/build_webengine/
+/build-mingw-codec2/
+/out/
+
+# vcpkg itself is cloned locally (see README.md) - don't commit the tool,
+# only vcpkg.json/vcpkg-configuration.json which describe what it installs.
+/vcpkg/
+/vcpkg_installed/
+
+# IDE/editor
+/.vs/
+/.vscode/
+*.user
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Prebuilt, signed phone app - a build product, kept locally only (see android/README.md)
+installer/phone/*.apk
+
+# Third-party material kept locally for research only - not redistributed (see docs/trx_duo/README.md)
+docs/trx_duo/reference_source/
+docs/trx_duo/hardware/60dbm_*
+docs/TCI Protocol.pdf
+
+# Scratch sanitizer build folder
+build_asan/
+
+# Linker intermediate that embeds a build path (not needed to link)
+third_party/fftw/win64/*.exp
+
+# Exported copies of live settings (may hold passwords and tokens) - never commit
+t1_live_export/

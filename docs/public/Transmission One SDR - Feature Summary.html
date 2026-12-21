@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transmission One SDR - Feature Summary</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 16mm 15mm; }
+  :root { --navy:#0b1f3a; --blue:#1479d4; --cyan:#10a7d8; --soft:#eef5fc; --ink:#1c2733; --muted:#5a6b7c; --new:#d9480f; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); font-size: 9.3pt; line-height: 1.34; margin: 0; }
+  .hero { text-align:center; padding: 1mm 0 3mm; border-bottom: 3px solid var(--blue); margin-bottom: 3mm; }
+  .hero img { width: 80mm; max-width:100%; }
+  .hero p { margin: 1.5mm 0 0; color: var(--muted); font-size: 10.5pt; }
+  h1 { color: var(--navy); font-size: 18pt; margin: 0 0 1.5mm; text-align: center; }
+  h2 { color: var(--blue); font-size: 12.5pt; margin: 4mm 0 1.5mm; border-bottom: 1px solid #cfe0f1; padding-bottom: 0.8mm; break-after: avoid; }
+  p { margin: 0 0 2.2mm; }
+  .lead { font-size: 10pt; text-align: center; color: var(--muted); }
+  .cols { columns: 2; column-gap: 7mm; }
+  .cols ul { break-inside: auto; }
+  ul { margin: 0 0 2mm 4.5mm; padding: 0; }
+  li { margin-bottom: 0.9mm; break-inside: avoid; }
+  b { color: var(--navy); }
+  .new { display:inline-block; background: var(--new); color:#fff; font-size: 6.8pt; font-weight:700; padding: 0 1.4mm; border-radius: 1.2mm; margin-left: 1mm; vertical-align: 1px; letter-spacing: .3px; }
+  .note { background:#fff8e6; border-left:4px solid #e0a800; padding:2mm 3.5mm; border-radius:2mm; font-size:9pt; break-inside: avoid; margin-top: 3mm; }
+  table { border-collapse: collapse; width: 100%; font-size: 9pt; margin-bottom: 2mm; }
+  td, th { padding: 0.9mm 2.4mm; border-bottom: 1px solid #dde7f1; vertical-align: top; text-align: left; }
+  th { background: var(--soft); color: var(--navy); }
+  td:first-child { width: 36mm; color: var(--navy); font-weight: 600; }
+  .foot { margin-top: 4mm; text-align:center; color: var(--muted); font-size: 8.5pt; }
+</style>
+</head>
+<body>
+<div class="hero">
+  <img src="../../branding/Transmission One SDR.png" alt="Transmission One SDR">
+  <p>Feature summary</p>
+</div>
+<h1>Everything Transmission One SDR does</h1>
+<p class="lead">Free, open-source Windows software for the Hermes Lite 2 SDR transceiver, written in C++23 and Qt 6 with the WDSP signal-processing engine built in.
+Items marked <span class="new">NEW</span> were added in the last few days and are still being tested.</p>
+
+<h2>Radios and hardware</h2>
+<table>
+<tr><td>Hermes Lite 2</td><td>Full support, receive and transmit: discovery, PTT, SWR protection, N2ADR filter board, open-collector outputs, I/O board, band volts, power and PA-gain calibration by band.</td></tr>
+<tr><td>Apache Labs ANAN</td><td>Experimental, receive only: Protocol 1 (ANAN-10/10E/100/100B/100D/200D) and Protocol 2 (7000/8000DLE, G2 and similar) including the TRX Duo.</td></tr>
+<tr><td>Station devices</td><td>External amplifier, antenna switch, antenna tuner and rotator panels (with a world-map dial), optional hardware chosen at install time, network adapter picker for multi-adapter PCs.</td></tr>
+<tr><td>Audio</td><td>PortAudio with ASIO and WASAPI, virtual audio cables for other programs, adjustable output buffer, microphone and headset selection, TX mic wizard.</td></tr>
+</table>
+
+<h2>Receivers, spectrum and displays</h2>
+<div class="cols"><ul>
+  <li><b>Two receivers</b> (RX1 / RX2), each with its own frequency, mode, filter, AGC, audio, spectrum, waterfall and 3D terrain; split operation and RIT.</li>
+  <li><b>Digital filter width</b>: while FT8, FT4, WSPR, JT9, JT65, RTTY, PSK or SSTV is on, the receiver it listens to gets a filter wide enough for that mode's audio (3000 Hz for the FT8 family, so the whole 200 to 3000 Hz is included) and its noise reduction and notches are switched off and the receiver is put in DIGU, then everything is put back <span class="new">NEW</span>.</li>
+  <li><b>Choose RX1 or RX2</b> for the RTTY, PSK and SSTV decoders; the program can set that receiver up for the mode and put it back afterwards <span class="new">NEW</span>.</li>
+  <li><b>Multi-slice</b>: up to three extra software receivers on RX1's spectrum, with spectrum markers and an audio mix <span class="new">NEW</span>.</li>
+  <li><b>GPU-accelerated</b> spectrum and waterfall (OpenGL and Qt RHI), 3D terrain waterfall, peak hold, noise-floor line, trace glow and peak markers; 15 to 144 frames per second.</li>
+  <li><b>Look and feel</b>: colour gradients on everything, spectrum background pictures and live video wallpapers, themes, fonts, floating windows that remember their place.</li>
+  <li><b>Band-plan ruler</b> with IARU Region 1, 2 and 3 segments, DX spot labels on the band, shortwave broadcast bands and live EiBi station labels <span class="new">NEW</span>.</li>
+  <li><b>4K, 120 Hz and Windows scaling</b>: windows follow the display set-up and rescale when the monitor or scaling changes <span class="new">NEW</span>; the spectrum background gradient is dithered so it shows no colour banding.</li>
+  <li><b>Camera</b> panel, VFO Favorites memories with scan, 20 kHz receive and transmit widths, spoken frequency announcements.</li>
+</ul></div>
+
+<h2>Noise fighting and audio processing</h2>
+<div class="cols"><ul>
+  <li>Noise reduction: NR, NR2, spectral, and the neural NNR; two noise blankers and a spectral noise blanker.</li>
+  <li>Manual notch filters, automatic notch, SAM and matched CW filters, adjustable filter edges per mode.</li>
+  <li>AGC with fast, medium and slow modes plus an automatic AGC; squelch, step attenuator, graphic equalisers for RX1/RX2 and TX with seven display styles and animation.</li>
+  <li>RX equaliser "room correction" wizard that measures your speaker or headphones and suggests settings.</li>
+  <li>Instant Replay of the last minutes of receive audio; receive-audio recording with QSO markers.</li>
+</ul></div>
+
+<h2>Transmit chain</h2>
+<div class="cols"><ul>
+  <li>Microphone EQ, leveler, ALC, compressor, CFC, downward expander, phase rotator, noise reduction, optional de-esser and reverb, saved TX profiles.</li>
+  <li>TX microphone wizard: noise floor, level check, adaptive recording, per-microphone profiles and bandwidth profiles; nothing changes until you approve it.</li>
+  <li>TX spectrum with clickable width markers, TX power and SWR meter window, custom meters, VOX, hardware PTT input, roger beep.</li>
+  <li>Voice keyer with recorded clips, repeat for CQ calling, hotkeys (Ctrl+Shift+F1 to F12) and a HUD item with an arm safeguard <span class="new">NEW</span>.</li>
+  <li>CW: keyer, sidetone, decoder, and a multi-signal <b>CW skimmer</b> window <span class="new">NEW</span>.</li>
+  <li>PureSignal predistortion support is built in but switched off until it has been tested on the air.</li>
+</ul></div>
+
+<h2>Digital modes</h2>
+<table>
+<tr><th>Mode</th><th>What it does</th></tr>
+<tr><td>FT8 / FT4</td><td>Decode, transmit with auto sequencing, band hopping (receive), PSK Reporter upload, automatic logging with optional QRZ upload.</td></tr>
+<tr><td>WSPR / WSPR-15</td><td>Whole-slot decoder with deep decode, compound-call and 6-character-locator messages, transmit, band hopping, WSPRnet upload, Where I'm Heard.</td></tr>
+<tr><td>JT9 / JT65</td><td>Whole-minute decoders checked on real WSJT-X recordings, PSK Reporter spot upload and map <span class="new">NEW</span>.</td></tr>
+<tr><td>JTTY</td><td>The WSJT-X 3.2 keyboard-to-keyboard mode: receive and transmit.</td></tr>
+<tr><td>FreeDV / RADE</td><td>FreeDV 1600 and RADE digital voice, FreeDV Reporter window and HUD list <span class="new">NEW</span>.</td></tr>
+<tr><td>RTTY</td><td>Receive and transmit, 45.45 / 50 / 75 baud, selectable shift and reverse, automatic tone finding <span class="new">NEW</span>.</td></tr>
+<tr><td>PSK31 to PSK500, QPSK31</td><td>Receive and transmit, with varicode text, an error-correcting QPSK31 option and automatic carrier search for the slower speeds <span class="new">NEW</span>.</td></tr>
+<tr><td>Live typing and macros</td><td>Type and it is sent as you type; six editable macros with call-sign fields, on Alt+F1 to Alt+F6 <span class="new">NEW</span>.</td></tr>
+<tr><td>SSTV</td><td>Receive and send pictures: Martin M1/M2, Scottie S1/S2, Robot 36/72 and PD50 to PD290, in its own tab with a live picture view, automatic saving, a band selector (80 to 10 m, European or American frequencies, sideband follows the band), a band scan and a picture HUD <span class="new">NEW</span>.</td></tr>
+</table>
+
+<h2>Live translation</h2>
+<div class="cols"><ul>
+  <li>Captions that translate a foreign-language station into your language, shown in a window and as subtitles over the waterfall.</li>
+  <li>Natural spoken translation (text to speech) and transmit-in-another-language, all processed on your own PC.</li>
+  <li>Choice of speech models (Whisper, NVIDIA Parakeet and Canary), translation models, and voices.</li>
+  <li>Callsigns picked out of the captions, including phonetic ones, with country and beam heading.</li>
+</ul></div>
+
+<h2>Logbook, DX cluster, maps and reporting</h2>
+<div class="cols"><ul>
+  <li><b>Logbook</b>: ADIF import and export, contest mode with Cabrillo export, duplicate checking, new country / band / mode hints, call history, quick entry (Ctrl+Shift+L), separate Ham and 11 m CB logs, dictated notes.</li>
+  <li><b>Uploads</b>: LoTW (TQSL), Club Log, eQSL, QRZ Logbook, and ClusterDX including CB contacts and its spot feed <span class="new">NEW</span>.</li>
+  <li><b>QSL cards</b>: slide-show viewer with zoom, find box, logbook link and a HUD item <span class="new">NEW</span>.</li>
+  <li><b>DX cluster</b> with filters, alerts, flash on new spots, double-click to tune; DX Spots window and HUD list; "tune to next needed spot".</li>
+  <li><b>Maps</b>: coverage map, 3D globe, live propagation map (including a Prop view), Ham / CB switching, Beacon map with zoom and pan, PSK Reporter map, Where I'm Heard.</li>
+  <li><b>Beacon Monitor</b> (NCDXF / IARU schedule with an automatic listener), band conditions, weather, antenna analyser and antenna designer with drawings.</li>
+  <li><b>Reminders and Events</b>: shortwave watches, WA7BNM contest calendar, your own events (special events, CB, nets) and scheduled recordings of RX1 or RX2 <span class="new">NEW</span>.</li>
+</ul></div>
+
+<h2>The HUD system (heads-up displays)</h2>
+<div class="cols"><ul>
+  <li>Put almost anything on the spectrum as a HUD: meters, the SSTV picture, band and mode buttons, graphic equalisers, TX spectrum, rotator, antenna switch, amplifier, live map, VFO Favorites, DX spots, Digital Decodes, shortwave stations, beacons, voice keyer buttons, QSL cards and more.</li>
+  <li>Your own groups, rows and columns; Ctrl+drag to rearrange; Lock position and Link; copy a style to all groups; hide all (Ctrl+Shift+H); undo a layout change (Ctrl+Alt+Z); place a HUD on a second monitor.</li>
+  <li>Every HUD item has the same options: size, opacity, fonts, colours, title and buttons, and behaves like its full window.</li>
+</ul></div>
+
+<h2>Control, integration and remote use</h2>
+<div class="cols"><ul>
+  <li><b>CAT</b>: Kenwood TS-2000 over three serial ports and a local TCP port, and <b>Hamlib rigctl</b> (plain and extended modes) for WSJT-X, JS8Call, fldigi and others <span class="new">NEW</span>.</li>
+  <li><b>TCI</b> server, MIDI controllers (including Thetis Midi2Cat import), a touch console.</li>
+  <li><b>I/Q recording and playback</b> of the raw 192 kHz signal <span class="new">NEW</span>; export and import of all settings.</li>
+  <li><b>Go Live</b>: stream the whole program and its audio to YouTube, or save a test file <span class="new">NEW</span>.</li>
+  <li><b>Accessibility</b>: voice control, hold-to-talk dictation, screen-reader support, spoken announcements, tooltips on controls.</li>
+  <li><b>Diagnostics</b>: diagnostic report, memory monitor, transmit log, settings backup and restore.</li>
+</ul></div>
+
+<div class="note"><b>About this document.</b> Features marked NEW are built and tested in software, but several of them have not yet been tried on the air or with every kind of hardware. The ANAN and TRX Duo support is receive only and has been tested against simulated radios only. See the User Guide for how to use each feature.</div>
+
+<p class="foot">Transmission One SDR &middot; by 68CT080 &middot; free software under the GNU General Public License, version 3 or later</p>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "transmission-one-sdr",
+  "version": "0.0.1",
+  "dependencies": [
+    "catch2",
+    "asio",
+    "qtbase",
+    "qtwebsockets",
+    "qtserialport",
+    "qtwebengine",
+    "qtwebchannel",
+    "qtshadertools",
+    "sqlite3",
+    "rtmidi",
+    {
+      "name": "whisper-cpp",
+      "features": ["vulkan"]
+    },
+    "llama-cpp",
+    {
+      "name": "portaudio",
+      "features": ["asio"]
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transmission One SDR - free Hermes Lite 2 SDR software for Windows</title>
+<meta name="description" content="Transmission One SDR is free, open-source software for the Hermes Lite 2 SDR transceiver: two receivers with spectrum, waterfall and 3D terrain, a full transmit chain, FT8 / WSPR / FreeDV / RTTY / PSK / SSTV, live language translation, DX cluster, logbook and maps. Windows 10/11, GPL-3.0.">
+<meta name="keywords" content="Hermes Lite 2 software, HL2 SDR, ham radio SDR software, amateur radio, HF transceiver software, WDSP, FT8, WSPR, FreeDV, DX cluster, TCI, ANAN, open source SDR, Windows">
+<meta name="author" content="68CT080">
+<meta name="theme-color" content="#0a1422">
+<!-- The links below point at the GitHub repository transmission1sdr-debug/TransmissionOneSDR (see docs/PROMOTION_CHECKLIST.md). -->
+<link rel="canonical" href="https://transmission1sdr-debug.github.io/TransmissionOneSDR/">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Transmission One SDR">
+<meta property="og:title" content="Transmission One SDR - free Hermes Lite 2 SDR software">
+<meta property="og:description" content="Dual receivers, spectrum and waterfall, full transmit chain, digital modes, live translation, DX cluster and maps. Free and open source for Windows.">
+<meta property="og:url" content="https://transmission1sdr-debug.github.io/TransmissionOneSDR/">
+<meta property="og:image" content="https://transmission1sdr-debug.github.io/TransmissionOneSDR/img/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Transmission One SDR - free Hermes Lite 2 SDR software">
+<meta name="twitter:description" content="Free, open-source SDR software for the Hermes Lite 2. Windows 10/11.">
+<meta name="twitter:image" content="https://transmission1sdr-debug.github.io/TransmissionOneSDR/img/og-image.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Transmission One SDR",
+  "applicationCategory": "MultimediaApplication",
+  "applicationSubCategory": "Amateur radio software-defined radio client",
+  "operatingSystem": "Windows 10, Windows 11 (64-bit)",
+  "description": "Free, open-source software for the Hermes Lite 2 SDR transceiver with two receivers, spectrum and waterfall displays, a full transmit chain, digital modes, live translation, DX cluster, logbook and maps.",
+  "softwareVersion": "0.1.0",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Person", "name": "68CT080" },
+  "url": "https://transmission1sdr-debug.github.io/TransmissionOneSDR/",
+  "downloadUrl": "https://github.com/transmission1sdr-debug/TransmissionOneSDR/releases/latest",
+  "image": "https://transmission1sdr-debug.github.io/TransmissionOneSDR/img/og-image.png"
+}
+</script>
+<style>
+  :root {
+    --bg: #0a1422; --panel: #101f35; --panel2: #0d1a2c; --text: #e6edf6; --muted: #9db0c8;
+    --accent: #4fc3f7; --accent2: #ff8a3d; --border: #1e3350;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f7fb; --panel: #ffffff; --panel2: #eef3f9; --text: #14202f; --muted: #51637a; --accent: #0b7bc0; --accent2: #c55a10; --border: #d3dde9; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  header.hero { padding: 40px 0 28px; text-align: center; }
+  header.hero img.logo { max-width: min(520px, 90%); height: auto; }
+  h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); margin: 8px 0 8px; line-height: 1.2; }
+  .lead { color: var(--muted); max-width: 760px; margin: 0 auto 20px; font-size: 1.1rem; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 18px 0 8px; }
+  .btn { display: inline-block; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--accent); }
+  .btn.primary { background: var(--accent); color: #04121f; }
+  .btn.secondary { color: var(--accent); }
+  .small { color: var(--muted); font-size: .9rem; }
+  section { padding: 28px 0; }
+  h2 { font-size: 1.5rem; margin: 0 0 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.05rem; color: var(--accent2); }
+  .card p { margin: 0; color: var(--muted); font-size: .96rem; }
+  figure { margin: 0; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 6px; }
+  figcaption { color: var(--muted); font-size: .9rem; padding: 8px 4px 2px; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .wide { grid-column: 1 / -1; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--panel2); }
+  details { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 600; }
+  footer { border-top: 1px solid var(--border); padding: 24px 0 40px; color: var(--muted); font-size: .92rem; text-align: center; }
+  :focus-visible { outline: 3px solid var(--accent2); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <img class="logo" src="img/logo.png" alt="Transmission One SDR logo" width="640" height="427">
+    <h1>Free software for the Hermes Lite 2 SDR transceiver</h1>
+    <p class="lead">Transmission One SDR is a native Windows program with two receivers, spectrum, waterfall and 3D displays, a full transmit chain,
+      digital modes, live translation of foreign-language stations, a DX cluster, logbook and maps. Free and open source.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/transmission1sdr-debug/TransmissionOneSDR/releases/latest">Download for Windows</a>
+      <a class="btn secondary" href="https://github.com/transmission1sdr-debug/TransmissionOneSDR">Source code on GitHub</a>
+    </div>
+    <p class="small">Windows 10 (1809) or 11, 64-bit &middot; GPL-3.0-or-later &middot; version 0.1.0 &middot; used daily with a real Hermes Lite 2</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section aria-labelledby="features">
+    <h2 id="features">What it does</h2>
+    <div class="grid">
+      <div class="card"><h3>Two receivers</h3><p>RX1 and RX2 with their own spectrum, waterfall and 3D terrain displays, colours and gradients, a band-plan ruler, DX spots on the spectrum and HUD meters.</p></div>
+      <div class="card"><h3>Serious DSP</h3><p>WDSP built into the program: noise reduction (NR, NR2, spectral, neural), noise blankers, notch, AGC, graphic EQ and PureSignal.</p></div>
+      <div class="card"><h3>Full transmit chain</h3><p>Microphone processing with EQ, leveler, compressor, CFC and DEXP, SWR protection, voice keyer, roger beep, CW and a TX log.</p></div>
+      <div class="card"><h3>Setup wizards</h3><p>A TX microphone wizard and an RX equaliser wizard measure and suggest settings for you. Nothing changes until you approve it.</p></div>
+      <div class="card"><h3>Digital modes</h3><p>FT8, FT4, WSPR, JT9, JT65, JTTY, FreeDV and RADE, plus RTTY, PSK31 to PSK500, QPSK31 and SSTV (13 modes, with a band scan and a picture HUD), all with decoders built in, PSK Reporter and WSPRnet reporting, and a CW decoder and skimmer.</p></div>
+      <div class="card"><h3>Live translation</h3><p>Captions that translate a foreign-language station into English text or spoken voice, all processed on your own PC.</p></div>
+      <div class="card"><h3>Where am I heard?</h3><p>See who has received you on a world map from PSK Reporter reports, with distance and bearing.</p></div>
+      <div class="card"><h3>Beacon monitor</h3><p>The NCDXF/IARU beacon schedule with one-click tuning and an automatic listener that shows which bands are open to where.</p></div>
+      <div class="card"><h3>Station tools</h3><p>DX cluster with maps and a globe, logbook with contest mode and ADIF/Cabrillo, band conditions, antenna analyser and designer, presets.</p></div>
+      <div class="card"><h3>Remote and control</h3><p>TCI server, CAT, MIDI controllers, a touch console, voice control and screen-reader support, with an Android companion app in development.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="shots">
+    <h2 id="shots">Screenshots</h2>
+    <div class="shots">
+      <figure class="wide"><img src="img/rx1_window.png" alt="Receiver 1 window showing spectrum and waterfall on 40 metres with band buttons, mode buttons, AGC and filter controls" loading="lazy"><figcaption>Receiver 1: spectrum, waterfall, band and mode buttons, AGC, noise reduction and filter controls.</figcaption></figure>
+      <figure><img src="img/translation_window.png" alt="Live translation window showing a translated caption" loading="lazy"><figcaption>Live translation of a foreign-language station.</figcaption></figure>
+      <figure><img src="img/settings_tx.png" alt="Transmit settings page" loading="lazy"><figcaption>Transmit settings.</figcaption></figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="radios">
+    <h2 id="radios">Supported radios</h2>
+    <table>
+      <thead><tr><th>Radio</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>Hermes Lite 2</td><td>Fully supported (receive and transmit). Used daily.</td></tr>
+        <tr><td>Apache Labs ANAN (Protocol 2: 7000/8000DLE, G2 ...) and TRX Duo</td><td>Experimental, receive only. Built from the published protocol and tested against a simulated radio only; reports from real hardware are welcome.</td></tr>
+        <tr><td>Other ANAN radios (Protocol 1)</td><td>Planned.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section aria-labelledby="start">
+    <h2 id="start">Getting started</h2>
+    <ol>
+      <li>Download the installer from the <a href="https://github.com/transmission1sdr-debug/TransmissionOneSDR/releases/latest">latest release</a> and run it.</li>
+      <li>Connect your Hermes Lite 2 to the same network as the PC and start the program; it finds the radio on its own.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="faq">
+    <h2 id="faq">Questions</h2>
+    <details><summary>Is it really free?</summary><p>Yes. It is open-source software under the GNU GPL version 3 or later: free to use, study, change and share.</p></details>
+    <details><summary>Does it need an internet connection?</summary><p>No. The radio and the receive and transmit processing run on your PC. The internet is only used by optional features such as the DX cluster, band conditions, PSK Reporter and downloading the optional translation models.</p></details>
+    <details><summary>Which operating systems work?</summary><p>Windows 10 (version 1809 or later) and Windows 11, 64-bit.</p></details>
+    <details><summary>Is it affiliated with Thetis, OpenHPSDR or Apache Labs?</summary><p>No. It is an independent program that builds on the open WDSP engine and the openHPSDR protocols, and credits the projects it learned from. See the credits in the source.</p></details>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Transmission One SDR &middot; by 68CT080 &middot; <a href="hermes-lite-2-software.html">Software for the Hermes Lite 2</a> &middot; <a href="https://github.com/transmission1sdr-debug/TransmissionOneSDR">GitHub</a> &middot; <a href="https://github.com/transmission1sdr-debug/TransmissionOneSDR/issues">Report a problem</a> &middot; Licensed under the GNU GPL v3 or later</p>
+  </div>
+</footer>
+</body>
+</html>

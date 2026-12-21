@@ -1,0 +1,157 @@
+TRANSMISSION ONE SDR - FEATURE LIST
+===================================
+Free, open-source Windows software for the Hermes Lite 2 SDR transceiver.
+Written in C++23 and Qt 6, with the WDSP signal-processing engine built in.
+By 68CT080. Licence: GNU General Public License v3 or later.
+
+Note: some newer features are built and tested in software but have not yet
+been tried on the air or with every kind of hardware.
+
+
+RADIOS AND HARDWARE
+-------------------
+- Hermes Lite 2: full support, receive and transmit. Discovery, PTT, SWR
+  protection, N2ADR filter board, open-collector outputs, I/O board, band
+  volts, power and PA-gain calibration by band.
+- Apache Labs ANAN (experimental, receive only): Protocol 1 (ANAN-10/10E/
+  100/100B/100D/200D) and Protocol 2 (7000/8000DLE, G2 and similar),
+  including the TRX Duo.
+- Station devices: external amplifier, antenna switch, antenna tuner and
+  rotator panels (with a world-map dial), optional hardware chosen at
+  install time, network adapter picker for PCs with several adapters.
+- Audio: PortAudio with ASIO and WASAPI, virtual audio cables for other
+  programs, adjustable output buffer, microphone and headset selection.
+
+
+RECEIVERS, SPECTRUM AND DISPLAYS
+--------------------------------
+- Two receivers (RX1 / RX2), each with its own frequency, mode, filter, AGC,
+  audio, spectrum, waterfall and 3D terrain display. Split operation, RIT.
+- Multi-slice: up to three extra software receivers on RX1's spectrum, with
+  markers and an audio mix.
+- GPU-accelerated spectrum and waterfall (OpenGL and Qt RHI), 3D terrain
+  waterfall, peak hold, noise-floor line, trace glow, peak markers,
+  15 to 144 frames per second.
+- Digital filter width: for FT8, FT4, WSPR, JT9, JT65, RTTY, PSK and SSTV
+  the receiver gets a suitable filter, noise reduction and notches are
+  switched off, and everything is put back afterwards.
+- Look and feel: colour gradients, spectrum background pictures, live video
+  wallpapers, themes, fonts, floating windows that remember their place.
+- Band-plan ruler (IARU Regions 1, 2 and 3), DX spot labels on the band,
+  shortwave broadcast bands with live EiBi station labels.
+- 4K, 120 Hz and Windows scaling support.
+- Camera panel, VFO Favorites memories with scan, 20 kHz receive and
+  transmit widths, spoken frequency announcements.
+
+
+NOISE FIGHTING AND AUDIO PROCESSING
+-----------------------------------
+- Noise reduction: NR, NR2, spectral, and the neural NNR.
+- Two noise blankers and a spectral noise blanker.
+- Manual notch filters, automatic notch, SAM and matched CW filters,
+  adjustable filter edges per mode.
+- AGC (fast, medium, slow, automatic), squelch, step attenuator.
+- Graphic equalisers for RX1, RX2 and TX with seven display styles.
+- RX equaliser "room correction" wizard.
+- Instant Replay of the last minutes of receive audio.
+- Receive-audio recording with QSO markers.
+
+
+TRANSMIT CHAIN
+--------------
+- Microphone EQ, leveler, ALC, compressor, CFC, downward expander, phase
+  rotator, noise reduction, optional de-esser and reverb, saved TX profiles.
+- TX microphone wizard: noise floor, level check, per-microphone and
+  bandwidth profiles. Nothing changes until you approve it.
+- TX spectrum with clickable width markers, TX power and SWR meter window,
+  custom meters, VOX, hardware PTT input, roger beep.
+- SWR protection and a transmit safety timer.
+- Voice keyer with recorded clips, repeat for CQ calling, hotkeys
+  (Ctrl+Shift+F1 to F12) and a HUD item with an arm safeguard.
+- CW: keyer, sidetone, decoder, and a multi-signal CW skimmer window.
+- Transmit log.
+- PureSignal predistortion: built in but switched off until tested on air.
+
+
+DIGITAL MODES
+-------------
+- FT8 and FT4: decode, transmit with auto sequencing, band hopping
+  (receive), PSK Reporter upload, automatic logging with optional QRZ upload.
+- WSPR and WSPR-15: whole-slot decoder with deep decode, transmit, band
+  hopping, WSPRnet upload.
+- JT9 and JT65: whole-minute decoders, PSK Reporter spot upload and map.
+- JTTY: WSJT-X 3.2 keyboard-to-keyboard mode, receive and transmit.
+- FreeDV (1600) and RADE digital voice, FreeDV Reporter window and HUD list.
+- RTTY: receive and transmit, 45.45 / 50 / 75 baud, selectable shift,
+  reverse, automatic tone finding.
+- PSK31 to PSK500 and QPSK31: receive and transmit, varicode text,
+  error-correcting QPSK31, automatic carrier search.
+- Live typing and six editable macros with call-sign fields (Alt+F1-F6).
+- SSTV: receive and send pictures in 13 modes (Martin M1/M2, Scottie S1/S2,
+  Robot 36/72, PD50 to PD290), live picture view, automatic saving, band
+  selector, band scan, picture HUD.
+- Digital Decodes window listing decodes from all modes.
+- The RTTY, PSK and SSTV decoders can listen to RX1 or RX2.
+
+
+LIVE TRANSLATION
+----------------
+- Captions that translate a foreign-language station into your language,
+  in a window and as subtitles over the waterfall.
+- Natural spoken translation (text to speech) and transmit in another
+  language, all processed on your own PC.
+- Choice of speech models (Whisper, NVIDIA Parakeet and Canary),
+  translation models and voices. Models are downloaded on request.
+- Callsigns picked out of the captions, including phonetic ones, with
+  country and beam heading.
+
+
+LOGBOOK, DX CLUSTER, MAPS AND REPORTING
+---------------------------------------
+- Logbook: ADIF import and export, contest mode with Cabrillo export,
+  duplicate checking, new country / band / mode hints, call history, quick
+  entry (Ctrl+Shift+L), separate Ham and 11 m CB logs, dictated notes.
+- Uploads: LoTW (TQSL), Club Log, eQSL, QRZ Logbook, ClusterDX.
+- QSL cards: slide-show viewer with zoom, find box, logbook link, HUD item.
+- DX cluster with filters, alerts, flash on new spots, double-click to tune,
+  DX Spots window and HUD list, "tune to next needed spot".
+- Maps: coverage map, 3D globe, live propagation map, Beacon map, PSK
+  Reporter map, Where I'm Heard.
+- Beacon Monitor (NCDXF / IARU schedule with an automatic listener).
+- Band conditions, solar and weather information.
+- Antenna analyser (Smith chart, SWR sweep) and antenna designer.
+- Reminders and Events: shortwave watches, WA7BNM contest calendar, your own
+  events, and scheduled recordings of RX1 or RX2.
+- Shortwave broadcast schedule window.
+
+
+HUD SYSTEM (HEADS-UP DISPLAYS ON THE SPECTRUM)
+----------------------------------------------
+- Put almost anything on the spectrum: meters, SSTV picture, band and mode
+  buttons, equalisers, TX spectrum, rotator, antenna switch, amplifier, live
+  map, VFO Favorites, DX spots, Digital Decodes, shortwave stations,
+  beacons, voice keyer buttons, QSL cards and more.
+- Your own groups, rows and columns; Ctrl+drag to rearrange; Lock and Link;
+  copy a style to all groups; hide all (Ctrl+Shift+H); undo a layout change
+  (Ctrl+Alt+Z); place a HUD on a second monitor.
+- Every HUD item has size, opacity, font, colour, title and button options.
+
+
+CONTROL, INTEGRATION AND REMOTE USE
+-----------------------------------
+- CAT: Kenwood TS-2000 over serial ports and a local TCP port, and Hamlib
+  rigctl for WSJT-X, JS8Call, fldigi and others.
+- TCI server for loggers, controllers and the phone app.
+- MIDI controllers (including Thetis Midi2Cat import), touch console,
+  Android phone remote (in development).
+- I/Q recording and playback of the raw 192 kHz signal.
+- Export and import of all settings, station presets.
+- Go Live: stream the program and its audio to YouTube, or save a test file.
+
+
+ACCESSIBILITY AND DIAGNOSTICS
+-----------------------------
+- Voice control, hold-to-talk dictation, screen-reader support, spoken
+  announcements, tooltips on controls.
+- Diagnostic report, memory monitor, transmit log, settings backup and
+  restore, first-run wizard, "What's new" window.

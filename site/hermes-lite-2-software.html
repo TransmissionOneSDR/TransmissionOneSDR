@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software for the Hermes Lite 2 - Thetis, SDR Console, SparkSDR, Quisk, piHPSDR and Transmission One SDR</title>
+<meta name="description" content="Which software works with the Hermes Lite 2 (HL2) SDR transceiver? A short guide to the programs people use - Thetis, SDR Console, SparkSDR, Quisk, piHPSDR - and Transmission One SDR, a free Windows program built for the HL2.">
+<meta name="author" content="68CT080">
+<meta name="theme-color" content="#0a1422">
+<!-- The links below point at the GitHub repository transmission1sdr-debug/TransmissionOneSDR (see docs/PROMOTION_CHECKLIST.md). -->
+<link rel="canonical" href="https://transmission1sdr-debug.github.io/TransmissionOneSDR/hermes-lite-2-software.html">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Software for the Hermes Lite 2">
+<meta property="og:description" content="The programs people use with the Hermes Lite 2 SDR transceiver, and where Transmission One SDR fits.">
+<meta property="og:url" content="https://transmission1sdr-debug.github.io/TransmissionOneSDR/hermes-lite-2-software.html">
+<meta property="og:image" content="https://transmission1sdr-debug.github.io/TransmissionOneSDR/img/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root { --bg:#0a1422; --panel:#101f35; --text:#e6edf6; --muted:#9db0c8; --accent:#4fc3f7; --accent2:#ff8a3d; --border:#1e3350; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f4f7fb; --panel:#fff; --text:#14202f; --muted:#51637a; --accent:#0b7bc0; --accent2:#c55a10; --border:#d3dde9; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:var(--accent); }
+  .wrap { max-width:820px; margin:0 auto; padding:0 16px 48px; }
+  nav { padding:16px 0; }
+  h1 { font-size:clamp(1.6rem,4vw,2.2rem); line-height:1.25; }
+  h2 { margin-top:32px; font-size:1.3rem; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 18px; margin:12px 0; }
+  .card h3 { margin:0 0 4px; color:var(--accent2); font-size:1.05rem; }
+  .card p { margin:0; color:var(--muted); }
+  .note { color:var(--muted); font-size:.92rem; }
+  :focus-visible { outline:3px solid var(--accent2); outline-offset:2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><a href="./">&larr; Transmission One SDR</a></nav>
+<h1>Software for the Hermes Lite 2</h1>
+<p>The <a href="https://www.g4urh.co.uk/hermes_lite_2.php">Hermes Lite 2</a> (HL2) is a low-cost HF software-defined transceiver that speaks the openHPSDR protocol, so it works with any
+program that supports that protocol. This page lists the programs that HL2 owners commonly use, with one line on each, and says where
+Transmission One SDR fits. It is a starting point, not a review: try a few, they are all free to download.</p>
+
+<h2>Programs people use with the Hermes Lite 2</h2>
+<div class="card"><h3>Thetis</h3><p>A Windows openHPSDR program in the PowerSDR family, widely used with the HL2 (HL2-specific builds exist). Source: <a href="https://github.com/ramdor/Thetis">github.com/ramdor/Thetis</a>.</p></div>
+<div class="card"><h3>SDR Console</h3><p>A free Windows SDR program with HL2 support; its HL2 page is at <a href="https://sdr-radio.com/hermes-lite-2">sdr-radio.com/hermes-lite-2</a>. That page notes the HL2's four receivers are not all usable in it yet.</p></div>
+<div class="card"><h3>SparkSDR</h3><p>A multi-platform SDR program that is also commonly used to load new gateware (firmware) into the HL2.</p></div>
+<div class="card"><h3>Quisk</h3><p>A cross-platform SDR program by N2ADR that supports the HL2 and can also program its gateware.</p></div>
+<div class="card"><h3>piHPSDR</h3><p>An openHPSDR program for Linux, Raspberry Pi and macOS, with CW, MIDI and PureSignal support. Source: <a href="https://github.com/dl1ycf/pihpsdr">github.com/dl1ycf/pihpsdr</a>.</p></div>
+
+<h2>Where Transmission One SDR fits</h2>
+<p>Transmission One SDR is a free, open-source Windows program written for the Hermes Lite 2 and used daily with one. It puts two receivers with spectrum,
+waterfall and 3D displays, a full transmit chain with setup wizards, FT8 / FT4 / WSPR / JT9 / JT65 / FreeDV / RTTY / PSK / SSTV decoders, live translation of foreign-language
+stations, a DX cluster, logbook, propagation maps, a "where am I heard" map and a beacon monitor in one program, using the WDSP signal-processing
+engine that the Thetis family also uses. It is GPL-3.0 licensed and runs on Windows 10 and 11.</p>
+<p><a href="./">See what it does &rarr;</a> &nbsp; <a href="https://github.com/transmission1sdr-debug/TransmissionOneSDR/releases/latest">Download</a></p>
+
+<h2>Other radios</h2>
+<p>An experimental receive-only mode for Apache Labs ANAN radios that use openHPSDR Protocol 2, and for the TRX Duo, is included. It was written from the published
+protocol and tested only against a simulated radio, so treat it as a preview and please report what you find.</p>
+
+<p class="note">Names are trademarks of their owners. Transmission One SDR is an independent project and is not affiliated with the programs or projects listed above.
+Descriptions are brief and based on each project's own pages; check them for current details.</p>
+</div>
+</body>
+</html>

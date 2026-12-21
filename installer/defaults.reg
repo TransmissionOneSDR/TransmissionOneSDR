@@ -1,0 +1,149 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\hl2]
+"bandVolts"="false"
+"disablePsSync"="false"
+"fullDuplex"="true"
+"ioBoardEnabled"="true"
+"n2adrFilterEnabled"="true"
+"n2adrSettingsLocked"="true"
+"pttHangMs"=dword:0000000e
+"radioModelOverrideBoardId"=dword:00000006
+"rfDelayMs"=dword:0000000c
+"txLatencyMs"=dword:00000014
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc]
+"allowHotSwitching"="false"
+"extCtrlEnabled"="true"
+"externalPaEnabled"="false"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\0]
+"0"="true"
+"1"="false"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\1]
+"1"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\10]
+"5"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\2]
+"2"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\3]
+"2"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\4]
+"3"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\5]
+"3"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\6]
+"4"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\7]
+"4"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\8]
+"4"="false"
+"5"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\rx\9]
+"5"="true"
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\0]
+"0"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\1]
+"1"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\10]
+"5"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\2]
+"2"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\3]
+"2"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\4]
+"3"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\5]
+"3"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\6]
+"4"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\7]
+"4"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\8]
+"5"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\tx\9]
+"0"="false"
+"5"="true"
+"6"="false"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\hf\txAction]
+"0"=dword:00000006
+"1"=dword:00000006
+"2"=dword:00000006
+"3"=dword:00000006
+"4"=dword:00000006
+"5"=dword:00000006
+"6"=dword:00000006
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\1]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\10]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\11]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\12]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\13]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\2]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\3]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\4]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\5]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\6]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\7]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\8]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\oc\swl\rx\9]
+"6"="true"
+
+[HKEY_CURRENT_USER\Software\Transmission One SDR\Transmission One SDR\rx]
+"guardRxOnTx"="true"

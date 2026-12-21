@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<!--
+  Maps Phase 1 (2026-08-14) - Tab 2 ("Live"): a QWebEngineView-hosted
+  spot map + propagation heatmap page - Leaflet 1.9.4 + leaflet.heat CDN
+  refs, OSM/ArcGIS/OpenTopoMap tile URLs, great-circle JS math for
+  home-to-spot dashed lines, view-switcher/toolbar/legend structure.
+
+  Deliberate design choices for this pass:
+  - There is no 3D globe view on this page (the app has native 3D globe widgets).
+  - No WebView2/window.chrome.webview bridge exists here (QWebEngineView
+    is a different host) - marker-click "tune" postMessage calls are left
+    in place but guarded by the same `if (window.chrome && window.chrome.
+    webview)` check the source file already used, so they're simply inert
+    no-ops under QtWebEngine rather than a new bridge. Click-to-tune is
+    explicitly deferred to a future pass (would need a JS<->C++
+    QWebChannel bridge).
+  - setHome/plotSpot are called by C++ (LiveMapWidget) via
+    QWebEnginePage::runJavaScript, replacing the source file's own
+    ExecuteScriptAsync caller.
+  - The propagation heatmap's data comes from this page's OWN periodic
+    fetch('https://prop.kc2g.com/api/stations.json') (added below) rather
+    than a native-side poller pushing renderPropMap(...) in - simpler,
+    avoids adding a QNetworkAccessManager dependency for one feature (see
+    this feature's own plan).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Logbook Maps</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #0a0e14; color: #d8dde3; font-family: Segoe UI, sans-serif; overflow: hidden; }
+  #viewSwitcher { display: flex; gap: 6px; padding: 8px; background: #12161d; border-bottom: 1px solid #232a35; }
+  .viewBtn { background: #1a2029; border: 1px solid #2c3542; color: #9aa5b1; padding: 6px 14px; border-radius: 3px; cursor: pointer; font-size: 12px; }
+  .viewBtn.active { border-color: #3ad7d0; color: #3ad7d0; }
+  #mapToolbar { display: flex; gap: 6px; padding: 8px; flex-wrap: wrap; background: #12161d; border-bottom: 1px solid #232a35; }
+  .mapBtn, #mapStyleSelect { background: #1a2029; border: 1px solid #2c3542; color: #9aa5b1; padding: 5px 10px; border-radius: 3px; cursor: pointer; font-size: 11px; }
+  .mapBtn.on { border-color: #3ad7d0; color: #3ad7d0; }
+  /* The panes start just below whichever bars are showing (layoutPanes() sets top), so there is no blank band. */
+  .viewPane { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: none; }
+  .viewPane.active { display: block; }
+  #spotMap, #propMap { width: 100%; height: 100%; background: #0a1520; }
+  .leaflet-tile-pane { filter: brightness(0.85) saturate(0.9); }
+  /* The dashes run from home towards the spot. Ten steps of one pixel (20 a second) keep the redraw cost down. */
+  .flow-line { animation: lineFlow 0.5s steps(10) infinite; }
+  @keyframes lineFlow { to { stroke-dashoffset: -10; } }
+  #mapColorLegend {
+    position: absolute; top: 86px; left: 8px; z-index: 500;
+    background: rgba(8,12,16,0.6); border: 1px solid #2c3542; border-radius: 4px;
+    padding: 6px 10px; font-size: 11px; display: flex; flex-direction: column; gap: 3px; pointer-events: none;
+  }
+  #mapColorLegend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  #propStatus { position: absolute; right: 8px; bottom: 8px; z-index: 500; font-size: 10px; color: #6b7684; }
+  /* Band-conditions overlay (right side of the propagation map, centred vertically): advice, day/night table and solar figures. Its colours come from the
+     application's accent (set by renderBandConditions), the Good/Fair/Poor cells stay green/amber/red because they carry meaning. */
+  #bandPanel {
+    position: absolute; top: 50%; right: 10px; transform: translateY(-50%); z-index: 600; width: 330px; max-height: calc(100% - 20px); overflow-y: auto;
+    background: transparent; border: 1px solid rgba(255,255,255,0.22); border-radius: 6px; font-size: 12px; color: #f2f4f7;
+    /* No fill, so the map shows through; a dark outline keeps the text readable over both sea and land. */
+    -webkit-text-stroke: 3px rgba(0,0,0,0.8); paint-order: stroke fill;
+  }
+  #bandHead { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; cursor: pointer; user-select: none; }
+  #bandHead b { font-size: 12px; letter-spacing: 0.3px; }
+  #bandToggle { color: #dfe5ec; font-size: 11px; }
+  #bandBody { padding: 12px 14px 14px 14px; }
+  #bandAdvice { font-weight: 600; margin-bottom: 14px; line-height: 1.5; }
+  #bandTable { width: 100%; border-collapse: separate; border-spacing: 6px 7px; margin: 0 -6px 12px -6px; width: calc(100% + 12px); }
+  #bandTable th { font-weight: 600; font-size: 11px; padding: 3px 6px; text-align: center; }
+  #bandTable th.rowh { text-align: left; white-space: nowrap; }
+  #bandTable td { text-align: center; padding: 8px 6px; border-radius: 3px; color: #fff; -webkit-text-stroke: 0; box-shadow: 0 0 0 1px rgba(0,0,0,0.35); }
+  #bandTable td.now { font-weight: 700; outline: 1px solid rgba(255,255,255,0.55); }
+  #bandSolar { line-height: 1.9; }
+  #bandSolar .k { font-weight: 600; }
+  #bandMuted { color: #e1e6ec; font-size: 10.5px; margin-top: 12px; line-height: 1.55; }
+</style>
+</head>
+<body>
+
+<div id="viewSwitcher">
+  <button class="viewBtn active" id="btnViewSpot" onclick="showView('spot')">Spot Map</button>
+  <button class="viewBtn" id="btnViewProp" onclick="showView('prop')">Propagation</button>
+</div>
+
+<div id="mapToolbar">
+  <select id="mapStyleSelect">
+    <option value="osm" selected>OpenStreetMap</option>
+    <option value="satellite">Satellite</option>
+    <option value="topo">Topographic</option>
+    <option value="space">From Space</option>
+  </select>
+  <button id="btnMapReset" class="mapBtn" title="Reset View">Reset</button>
+  <button id="btnMapLines" class="mapBtn on" title="Toggle great-circle lines">Lines</button>
+  <button id="btnMapZoom" class="mapBtn on" title="Toggle auto zoom on new spot">Zoom</button>
+  <button id="btnMapGreyline" class="mapBtn" title="Toggle day/night greyline overlay">Greyline</button>
+</div>
+
+<div class="viewPane active" id="paneSpot">
+  <div id="spotMap"></div>
+  <div id="mapColorLegend">
+    <div><span class="dot" style="background:#22c55e;"></span>Needed (new country)</div>
+    <div><span class="dot" style="background:#f59e0b;"></span>New station (country worked)</div>
+    <div><span class="dot" style="background:#5b6470;"></span>Worked (station logged)</div>
+    <div><span class="dot" style="background:#c026d3;"></span>Unknown (no DXCC match)</div>
+  </div>
+</div>
+
+<div class="viewPane" id="paneProp">
+  <div id="propMap"></div>
+  <div id="propStatus">no data yet</div>
+  <div id="bandPanel">
+    <div id="bandHead" onclick="toggleBandPanel()"><b id="bandTitle">Band conditions</b><span id="bandToggle">hide</span></div>
+    <div id="bandBody">
+      <div id="bandAdvice">Loading band conditions...</div>
+      <table id="bandTable"></table>
+      <div id="bandSolar"></div>
+      <div id="bandMuted"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.heat/0.2.0/leaflet-heat.js"></script>
+<script>
+// -- View switching --------------------------------------------------------
+function layoutPanes() {
+  let top = 0;
+  for (const id of ['viewSwitcher', 'mapToolbar']) {
+    const el = document.getElementById(id);
+    if (el && getComputedStyle(el).display !== 'none') top += el.offsetHeight;
+  }
+  document.querySelectorAll('.viewPane').forEach(el => { el.style.top = top + 'px'; });
+}
+window.addEventListener('resize', layoutPanes);
+
+function showView(name) {
+  document.querySelectorAll('.viewPane').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.viewBtn').forEach(el => el.classList.remove('active'));
+  document.getElementById('pane' + name.charAt(0).toUpperCase() + name.slice(1)).classList.add('active');
+  document.getElementById('btnView' + name.charAt(0).toUpperCase() + name.slice(1)).classList.add('active');
+  document.getElementById('mapToolbar').style.display = name === 'spot' ? 'flex' : 'none';
+  if (name === 'spot' && spotMap) setTimeout(() => spotMap.invalidateSize(), 30);
+  layoutPanes();
+  if (name === 'prop' && propMap) setTimeout(() => { propMap.invalidateSize(); if (lastPropData) renderPropMap(lastPropData); }, 60);
+}
+
+// The program opens this page in one of two modes: ?view=spot (the live DX spot map) or ?view=prop (the propagation map, its own window).
+// The tab strip is not needed in either, so it is hidden.
+(function applyPageMode() {
+  const only = new URLSearchParams(location.search).get('view');
+  const single = only === 'spot' || only === 'prop';
+  if (single) document.getElementById('viewSwitcher').style.display = 'none';
+  const start = () => { if (single) showView(only); else layoutPanes(); };
+  window.addEventListener('load', start);
+  setTimeout(start, 0);
+})();
+
+// -- Home marker (set once by LiveMapWidget on load) -----------------------
+let homeLat = null, homeLon = null;
+function setHome(lat, lon) {
+  homeLat = lat; homeLon = lon;
+  if (spotMap) L.circleMarker([lat, lon], { radius: 7, color: '#ffc93a', fillColor: '#ffc93a', fillOpacity: 1, weight: 2 })
+    .addTo(spotMap).bindTooltip('HOME', { direction: 'top' });
+  if (propMap) L.circleMarker([lat, lon], { radius: 7, color: '#ffc93a', fillColor: '#ffc93a', fillOpacity: 1, weight: 2 })
+    .addTo(propMap).bindTooltip('HOME', { direction: 'top' });
+}
+
+// -- Spot map (Leaflet) --
+const MAP_TILES = {
+  osm:       'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  topo:      'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+  space:     'https://map1.vis.earthdata.nasa.gov/wmts-webmerc/VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg',
+};
+// The credit each tile service asks for, shown in the corner of the map.
+const MAP_ATTRS = {
+  osm:       '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  satellite: 'Tiles &copy; Esri',
+  topo:      'Map data &copy; OpenStreetMap contributors, SRTM | Style &copy; OpenTopoMap (CC-BY-SA)',
+  space:     'Imagery &copy; NASA GIBS / VIIRS',
+};
+const MAP_ATTR = MAP_ATTRS.osm;
+
+let spotMap = null, spotMapTileLayer = null, lineRenderer = null;
+let spotMapMarkers = [], spotMapLines = [];
+let mapLinesOn = true, mapAutoZoomOn = true;
+
+function initSpotMap() {
+  spotMap = L.map('spotMap', { zoomControl: true, attributionControl: true, preferCanvas: true }).setView([20, 0], 1);
+  spotMap.attributionControl.setPrefix(false);
+  spotMapTileLayer = L.tileLayer(MAP_TILES.osm, { maxZoom: 19, subdomains: 'abc', attribution: MAP_ATTR }).addTo(spotMap);
+  // The lines are SVG (the markers are on a canvas, which cannot be animated), in a pane under the markers that never takes the mouse.
+  const pane = spotMap.createPane('lines');
+  pane.style.zIndex = 390;
+  pane.style.pointerEvents = 'none';
+  lineRenderer = L.svg({ pane: 'lines' });
+}
+initSpotMap();
+
+function observeMapContainerSize(containerId, getMap) {
+  const el = document.getElementById(containerId);
+  new ResizeObserver(() => { const map = getMap(); if (map) map.invalidateSize(); }).observe(el);
+}
+observeMapContainerSize('spotMap', () => spotMap);
+
+document.getElementById('mapStyleSelect').addEventListener('change', (e) => {
+  const style = e.target.value;
+  if (spotMapTileLayer) spotMap.removeLayer(spotMapTileLayer);
+  const opts = { maxZoom: style === 'space' ? 8 : 19, subdomains: 'abc', attribution: MAP_ATTRS[style] || MAP_ATTR };
+  spotMapTileLayer = L.tileLayer(MAP_TILES[style], opts).addTo(spotMap);
+});
+document.getElementById('btnMapReset').addEventListener('click', () => spotMap.setView([20, 0], 1));
+document.getElementById('btnMapLines').addEventListener('click', (e) => { mapLinesOn = !mapLinesOn; e.target.classList.toggle('on', mapLinesOn);
+  spotMapLines.forEach(l => mapLinesOn ? l.addTo(spotMap) : spotMap.removeLayer(l));
+});
+document.getElementById('btnMapZoom').addEventListener('click', (e) => { mapAutoZoomOn = !mapAutoZoomOn; e.target.classList.toggle('on', mapAutoZoomOn); });
+
+// Great-circle interpolation - verbatim port of the source app's own greatCirclePoints (pure math).
+function greatCirclePoints(lat1, lon1, lat2, lon2, steps = 64) {
+  const toRad = (d) => d * Math.PI / 180, toDeg = (r) => r * 180 / Math.PI;
+  const phi1 = toRad(lat1), lam1 = toRad(lon1), phi2 = toRad(lat2), lam2 = toRad(lon2);
+  const d = 2 * Math.asin(Math.sqrt(Math.sin((phi2 - phi1) / 2) ** 2 + Math.cos(phi1) * Math.cos(phi2) * Math.sin((lam2 - lam1) / 2) ** 2));
+  if (d === 0) return [[lat1, lon1]];
+  const segments = [[]];
+  let prevLon = null;
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const a = Math.sin((1 - f) * d) / Math.sin(d), b = Math.sin(f * d) / Math.sin(d);
+    const x = a * Math.cos(phi1) * Math.cos(lam1) + b * Math.cos(phi2) * Math.cos(lam2);
+    const y = a * Math.cos(phi1) * Math.sin(lam1) + b * Math.cos(phi2) * Math.sin(lam2);
+    const z = a * Math.sin(phi1) + b * Math.sin(phi2);
+    const lat = toDeg(Math.atan2(z, Math.sqrt(x * x + y * y)));
+    const lon = toDeg(Math.atan2(y, x));
+    if (prevLon !== null && Math.abs(lon - prevLon) > 180) segments.push([]);
+    segments[segments.length - 1].push([lat, lon]);
+    prevLon = lon;
+  }
+  return segments.length === 1 ? segments[0] : segments;
+}
+
+// Called from C++ (LiveMapWidget, on DxClusterPanel::SpotReceived) - spot
+// already has resolved lat/lon + color computed on the C++ side (via
+// SpotToJson/SpotStatus::Evaluate), so this only ever renders, never
+// looks anything up itself.
+// Called from C++ when the Ham / 11m CB log is switched: the pins and lines of the other family go.
+function clearSpots() {
+  if (!spotMap) return;
+  spotMapMarkers.forEach(m => spotMap.removeLayer(m)); spotMapMarkers = [];
+  spotMapLines.forEach(l => spotMap.removeLayer(l)); spotMapLines = [];
+}
+
+function plotSpot(spot) {
+  if (!spotMap || spot.lat == null || spot.lon == null) return;
+  const pos = [spot.lat, spot.lon];
+  const marker = L.circleMarker(pos, { radius: 6, color: spot.color, fillColor: spot.color, fillOpacity: 0.85, weight: 2 }).addTo(spotMap);
+  // The tooltip is HTML and the spot comes off the DX cluster: its text is escaped (esc, below).
+  marker.bindTooltip(`<b>${esc(spot.dx)}</b><br>${spot.freqKhz ? (spot.freqKhz / 1000).toFixed(3) : ''} MHz ${esc(spot.mode || '')}`, { direction: 'top' });
+  marker.on('click', () => {
+    // Click-to-tune deferred (would need a JS<->C++ QWebChannel bridge) -
+    // this postMessage is inert under QtWebEngine (no window.chrome.webview
+    // host), kept only for structural parity with the source app's file.
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(JSON.stringify({ type: 'tune', freqKhz: spot.freqKhz, mode: spot.mode }));
+    }
+    marker.setStyle({ radius: 10, weight: 3 });
+    setTimeout(() => marker.setStyle({ radius: 6, weight: 2 }), 600);
+  });
+  spotMapMarkers.push(marker);
+  if (homeLat != null) {   // kept while Lines is off too, so switching it on brings them all back
+    const gc = greatCirclePoints(homeLat, homeLon, pos[0], pos[1]);
+    const line = L.polyline(gc, { color: spot.color, weight: 1.5, opacity: 0.85, dashArray: '6 4', renderer: lineRenderer, className: 'flow-line', interactive: false });
+    if (mapLinesOn) line.addTo(spotMap);
+    spotMapLines.push(line);
+    if (spotMapLines.length > 150) spotMap.removeLayer(spotMapLines.shift());
+  }
+  if (mapAutoZoomOn) spotMap.flyTo(pos, 5, { animate: true, duration: 1.0 });
+  if (spotMapMarkers.length > 150) spotMap.removeLayer(spotMapMarkers.shift());
+}
+
+// -- Greyline (day/night terminator) - verbatim math port, pure JS ---------
+let greylineOn = false, greylineTimer = null, greylineLayer = null;
+function _solarSubpoint(date) {
+  const rad = Math.PI / 180;
+  const dayMs = 86400000;
+  const jd = date.getTime() / dayMs + 2440587.5;
+  const n = jd - 2451545.0;
+  const L = (280.460 + 0.9856474 * n) % 360;
+  const g = ((357.528 + 0.9856003 * n) % 360) * rad;
+  const lambda = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
+  const epsilon = 23.439 * rad - 0.0000004 * n * rad;
+  const decl = Math.asin(Math.sin(epsilon) * Math.sin(lambda)) / rad;
+  const utcHours = (date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600);
+  const eqTimeMin = 4 * (L - 0.0057183 - (Math.atan2(Math.tan(lambda), Math.cos(epsilon)) / rad));
+  const lon = -15 * (utcHours - 12 + eqTimeMin / 60);
+  return [decl, ((lon + 540) % 360) - 180];
+}
+function computeTerminator(date) {
+  const [subLat, subLon] = _solarSubpoint(date);
+  const rad = Math.PI / 180, deg = 180 / Math.PI;
+  const points = [];
+  for (let bearing = 0; bearing <= 360; bearing += 2) {
+    const brng = bearing * rad, phi1 = subLat * rad, lam1 = subLon * rad, angDist = 90 * rad;
+    const phi2 = Math.asin(Math.sin(phi1) * Math.cos(angDist) + Math.cos(phi1) * Math.sin(angDist) * Math.cos(brng));
+    const lam2 = lam1 + Math.atan2(Math.sin(brng) * Math.sin(angDist) * Math.cos(phi1), Math.cos(angDist) - Math.sin(phi1) * Math.sin(phi2));
+    points.push([phi2 * deg, ((lam2 * deg + 540) % 360) - 180]);
+  }
+  return points;
+}
+function updateGreyline() {
+  if (!spotMap) return;
+  if (greylineLayer) { spotMap.removeLayer(greylineLayer); greylineLayer = null; }
+  if (!greylineOn) return;
+  const ring = computeTerminator(new Date());
+  greylineLayer = L.polygon(ring, { color: 'transparent', fillColor: '#000', fillOpacity: 0.35, weight: 0 }).addTo(spotMap);
+  greylineLayer.bringToBack();
+}
+document.getElementById('btnMapGreyline').addEventListener('click', (e) => {
+  greylineOn = !greylineOn;
+  e.target.classList.toggle('on', greylineOn);
+  if (greylineOn) { updateGreyline(); greylineTimer = setInterval(updateGreyline, 60000); }
+  else if (greylineTimer) { clearInterval(greylineTimer); greylineTimer = null; updateGreyline(); }
+});
+
+// -- Propagation map (Leaflet + leaflet.heat) --
+let propMap = null, propHeatLayer = null, propMapMarkers = [];
+const MUF_HEAT_MAX = 35;
+const MUF_HEAT_GRADIENT = { 0.0: '#e04b4b', 0.29: '#e0a03a', 0.49: '#d7d23a', 0.69: '#6bd73a', 0.86: '#3ad7d0', 1.0: '#3ad7d0' };
+function mufColor(mufd) {
+  if (mufd == null) return '#666';
+  if (mufd < 10) return '#e04b4b';
+  if (mufd < 17) return '#e0a03a';
+  if (mufd < 24) return '#d7d23a';
+  if (mufd < 30) return '#6bd73a';
+  return '#3ad7d0';
+}
+function initPropMap() {
+  propMap = L.map('propMap', { zoomControl: true, attributionControl: true, preferCanvas: true }).setView([20, 0], 1);
+  propMap.attributionControl.setPrefix(false);
+  L.tileLayer(MAP_TILES.osm, { maxZoom: 19, subdomains: 'abc', attribution: MAP_ATTR }).addTo(propMap);
+}
+initPropMap();
+observeMapContainerSize('propMap', () => propMap);
+
+let lastPropData = null;
+function renderPropMap(data) {
+  if (!data || !Array.isArray(data.stations) || !propMap) return;
+  lastPropData = data;
+  const mins = Math.round((Date.now() - data.fetchedAt) / 60000);
+  document.getElementById('propStatus').textContent = data.stations.length + ' stations — updated ' + (mins <= 0 ? 'just now' : mins + 'm ago');
+  const heatPoints = data.stations.filter(s => s.lat != null && s.lon != null && s.mufd != null)
+    .map(s => [s.lat, s.lon, Math.max(0, Math.min(1, s.mufd / MUF_HEAT_MAX))]);
+  if (typeof L.heatLayer === 'function') {
+    if (propHeatLayer) propHeatLayer.setLatLngs(heatPoints);
+    else propHeatLayer = L.heatLayer(heatPoints, { radius: 55, blur: 35, maxZoom: 6, max: 1.0, minOpacity: 0.4, gradient: MUF_HEAT_GRADIENT }).addTo(propMap);
+  }
+  propMapMarkers.forEach(m => propMap.removeLayer(m));
+  propMapMarkers = [];
+  for (const s of data.stations) {
+    if (s.lat == null || s.lon == null) continue;
+    const marker = L.circleMarker([s.lat, s.lon], { radius: 6, color: mufColor(s.mufd), fillColor: mufColor(s.mufd), fillOpacity: 0.85, weight: 1 }).addTo(propMap);
+    marker.bindTooltip(`${s.name ? esc(s.name) + ' (' + esc(s.code) + ')' : esc(s.code)}<br>MUF: ${s.mufd != null ? s.mufd.toFixed(1) + ' MHz' : '—'}<br>foF2: ${s.fof2 != null ? s.fof2.toFixed(1) + ' MHz' : '—'}`, { direction: 'top' });
+    propMapMarkers.push(marker);
+  }
+}
+
+// -- Band-conditions overlay on the propagation map --
+// The program fetches the N0NBH (hamqsl.com) figures and calls renderBandConditions(...) with them (BandConditionsToScript, band_conditions.cpp).
+let bandPanelOpen = true;
+function toggleBandPanel() {
+  bandPanelOpen = !bandPanelOpen;
+  document.getElementById('bandBody').style.display = bandPanelOpen ? 'block' : 'none';
+  document.getElementById('bandToggle').textContent = bandPanelOpen ? 'hide' : 'show';
+}
+function condColor(c) {
+  c = (c || '').toLowerCase();
+  if (c === 'good') return '#2ea043';
+  if (c === 'fair') return '#c99a18';
+  if (c === 'poor') return '#b3261e';
+  return '#5a5a5a';
+}
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
+function renderBandConditions(d) {
+  const advice = document.getElementById('bandAdvice');
+  const table = document.getElementById('bandTable');
+  const solar = document.getElementById('bandSolar');
+  const muted = document.getElementById('bandMuted');
+  const accent = (d && d.accent) || '#3ad7d0';
+  const light = (d && d.accentLight) || accent;
+  document.getElementById('bandTitle').style.color = light;
+  document.getElementById('bandHead').style.borderBottom = '1px solid ' + accent;
+  if (!d || !d.valid) {
+    advice.style.color = '#9aa5b1';
+    advice.textContent = 'Band conditions are not available yet.';
+    table.innerHTML = ''; solar.innerHTML = ''; muted.textContent = 'They are fetched from the internet (hamqsl.com) when the map is open.';
+    return;
+  }
+  advice.style.color = light;
+  advice.textContent = d.advice;
+  const night = !!d.night;
+  let rows = '<tr><th></th><th style="color:' + esc(night ? accent : light) + '">Day' + (night ? '' : ' \u25C0 now') + '</th><th style="color:' + esc(night ? light : accent) + '">Night' + (night ? ' \u25C0 now' : '') + '</th></tr>';
+  for (const b of d.bands) {
+    rows += '<tr><th class="rowh" style="color:' + esc(light) + '">' + esc(b.band.replace('-', ' - ')) + '</th>'
+      + '<td class="' + (night ? '' : 'now') + '" style="background:' + condColor(b.day) + '">' + esc(b.day) + '</td>'
+      + '<td class="' + (night ? 'now' : '') + '" style="background:' + condColor(b.night) + '">' + esc(b.night) + '</td></tr>';
+  }
+  table.innerHTML = rows;
+  const s = d.solar || {};
+  const lab = (t) => '<span class="k" style="color:' + esc(light) + '">' + t + '</span>';
+  solar.innerHTML = lab('Solar flux') + ' ' + esc(s.flux) + ' &nbsp; ' + lab('Sunspots') + ' ' + esc(s.sunspots) + ' &nbsp; ' + lab('A') + ' ' + esc(s.a) + ' &nbsp; ' + lab('K') + ' ' + esc(s.k)
+    + (s.kMeaning ? ' (' + esc(s.kMeaning) + ')' : '')
+    + (s.geomag ? '<br>' + lab('Magnetic field') + ' ' + esc(s.geomag) + (s.noise ? ' &nbsp; ' + lab('Signal noise') + ' ' + esc(s.noise) : '') : '');
+  muted.innerHTML = (d.vhf ? 'VHF: ' + esc(d.vhf) + '<br>' : 'VHF: no unusual openings reported.<br>')
+    + (s.updated ? 'Published ' + esc(s.updated) + '. ' : '') + 'Estimates from N0NBH (hamqsl.com), updated about every three hours; real conditions vary with your location and antenna.';
+}
+
+// The data is fetched by the program (LiveMapWidget::FetchPropagation, prop.kc2g.com) and pushed in through renderPropMap(...). The page
+// cannot fetch it itself: the server sends no CORS header, so a page loaded from a file is not allowed to read it. (Changed 2026-09-26;
+// the map used to stay empty.)
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+Place names (bin/resources/places.tsv), used for the FreeDV Reporter's Location column:
+GeoNames - https://www.geonames.org - cities15000, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Reduced to name, position, country code and population.

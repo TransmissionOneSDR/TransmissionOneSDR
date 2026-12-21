@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://transmission1sdr-debug.github.io/TransmissionOneSDR/sitemap.xml
