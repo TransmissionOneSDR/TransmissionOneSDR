@@ -212,6 +212,7 @@ add_executable(hl2_gui WIN32
     table_data.cpp
     rotator_dial_widget.cpp
     world_clock.cpp
+    front_guard.cpp
     contact_distance.cpp
     contact_time.cpp
     tx_audio_check.cpp

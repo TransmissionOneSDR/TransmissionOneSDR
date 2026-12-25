@@ -8,12 +8,16 @@
 #include <QPaintEvent>
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include "hl2/antenna/wire_antenna.hpp"
 #include "hl2/protocol/swr_trip_monitor.hpp"
 #include "swr_looks.hpp"
+#include "swr_mode_strip.hpp"
 #include "theme.hpp"
 #include <QMenu>
+#include <QApplication>
+#include <QSettings>
 
 namespace hl2::gui {
 
@@ -22,7 +26,7 @@ SwrSweepChartWidget::SwrSweepChartWidget(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     // A right-click here unpins the marker; with nothing pinned it is passed on, so the window's own right-click menu (Chart look) opens.
     _look = LoadSwrLook();
-    setToolTip("<qt>SWR against frequency. Shaded areas are outside the bands. Right-click the window for Chart look: the classic line graph (hover for a reading, click to pin one and tune RX1 there), a colour strip of the band, or bars. The same choice is used by the Antenna Designer's chart.</qt>");
+    setToolTip("<qt>SWR against frequency. Shaded areas are outside the bands. Right-click the window for Chart look: the classic line graph (hover for a reading, click to pin one and tune RX1 there), a colour strip of the band, or bars. The same choice is used by the Antenna Designer's chart. Under the graph a strip shows the band plan (CW, data, SSB, FM) and the FT8, FT4 and WSPR frequencies; right-click to turn it off.</qt>");
 }
 
 void SwrSweepChartWidget::SetLook(int look) {
@@ -33,6 +37,78 @@ void SwrSweepChartWidget::SetLook(int look) {
 
 void SwrSweepChartWidget::AddLookMenu(QMenu& menu) {
     AddSwrLookMenu(menu, _look, [this](int i) { SetLook(i); });
+    QAction* strip = menu.addAction("Band plan under the chart");
+    strip->setCheckable(true);
+    strip->setChecked(BandStripOn());
+    menu.setToolTipsVisible(true);
+    strip->setToolTip("Shows the band plan (CW, data, SSB, FM) of your region under the chart, and the usual FT8, FT4 and WSPR frequencies, so you can see where the dips fall. "
+                      "The region is chosen in Settings > Band Plan.");
+    connect(strip, &QAction::toggled, this, [this](bool on) {
+        SetBandStripOn(on);
+        update();
+    });
+}
+
+namespace {
+// Painted on every mouse move over the graph, so the saved choice is read once and kept; every chart goes through SetBandStripOn.
+std::optional<bool>& BandStripChoice() {
+    static std::optional<bool> choice;
+    return choice;
+}
+}  // namespace
+
+bool SwrSweepChartWidget::BandStripOn() {
+    auto& choice = BandStripChoice();
+    if (!choice) choice = QSettings().value("swrChart/bandStrip", true).toBool();
+    return *choice;
+}
+void SwrSweepChartWidget::SetBandStripOn(bool on) {
+    BandStripChoice() = on;
+    QSettings().setValue("swrChart/bandStrip", on);
+}
+
+namespace {
+constexpr int kStripHeight = 35;     // a row of plan segments and two rows of digital marks
+constexpr int kStripMinChartHeight = 150;
+}  // namespace
+
+int SwrSweepChartWidget::StripHeight() const { return BandStripOn() && height() >= kStripMinChartHeight ? kStripHeight : 0; }
+
+// The strip under the graph: the region's band plan in colour, and the digital calling frequencies as ticks with their names. `left` and `right`
+// are where the swept range starts and ends across the widget, so everything lines up with the graph above.
+void SwrSweepChartWidget::PaintStrip(QPainter& painter, int top, double left, double right) const {
+    if (right <= left || _stopMhz <= _startMhz) return;
+    const auto xOf = [&](double mhz) { return left + (mhz - _startMhz) / (_stopMhz - _startMhz) * (right - left); };
+    painter.save();
+    QFont font("Arial", 7);
+    painter.setFont(font);
+    const QFontMetricsF metrics(font);
+    constexpr double kRow = 11.0;
+    const auto region = static_cast<BandPlanRegion>(std::clamp(qApp->property("BandPlanRegion").isValid() ? qApp->property("BandPlanRegion").toInt() : 0, 0, 3));
+    for (const SwrStripSegment& segment : SwrStripSegments(region, _startMhz, _stopMhz)) {
+        const auto rgb = BandSegmentModeColor(segment.mode);
+        const QRectF box(xOf(segment.startMhz), top + 1, std::max(1.0, xOf(segment.stopMhz) - xOf(segment.startMhz)), kRow - 2);
+        painter.fillRect(box, QColor(rgb[0], rgb[1], rgb[2], 150));
+        const QString text = BandSegmentModeLabel(segment.mode);
+        if (box.width() >= metrics.horizontalAdvance(text) + 6) {
+            painter.setPen(QColor(245, 245, 248));
+            painter.drawText(box, Qt::AlignCenter, text);
+        }
+    }
+    double labelEnd[2] = {-1e9, -1e9};   // where the last label of each of the two rows ends
+    for (const SwrStripMark& mark : SwrStripMarks(_startMhz, _stopMhz)) {
+        const double x = std::clamp(xOf(mark.mhz), left, right);
+        const double widthPx = std::max(2.0, mark.widthMhz / (_stopMhz - _startMhz) * (right - left));
+        const QString text = mark.label;
+        const double textWidth = metrics.horizontalAdvance(text);
+        const int row = x - 1 > labelEnd[0] ? 0 : (x - 1 > labelEnd[1] ? 1 : -1);   // the second row takes a label that would run into the first
+        painter.fillRect(QRectF(x, top + kRow, widthPx, 3), QColor(255, 205, 70));   // every tick sits under the plan; the label of a crowded one is a row lower
+        if (row < 0) continue;
+        labelEnd[row] = x + textWidth + 4;
+        painter.setPen(QColor(255, 220, 120));
+        painter.drawText(QPointF(x, top + kRow + 3 + 9 + 10 * row), text);
+    }
+    painter.restore();
 }
 
 void SwrSweepChartWidget::SetFrequencyRangeMhz(double startMhz, double stopMhz) {
@@ -116,13 +192,25 @@ void SwrSweepChartWidget::paintEvent(QPaintEvent* event) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     _look = LoadSwrLook();   // another window may have changed the shared look
+    const int stripH = StripHeight();
     if (_look != 0) {
-        PaintSwrLook(painter, rect(), _look, _points, _startMhz, _stopMhz, "No sweep yet. Press Sweep to measure the SWR across the band.");
+        const QString empty = "No sweep yet. Press Sweep to measure the SWR across the band.";
+        if (_look == 1 && stripH > 0 && !_points.empty() && _stopMhz > _startMhz) {
+            // The colour strip look puts the band plan right under its frequency labels, where it lines up with the colours above.
+            SwrLookExtras extras;
+            extras.reservedBelowAxis = stripH;
+            extras.drawBelowAxis = [&](double y) { PaintStrip(painter, static_cast<int>(std::lround(y)), 14.0, width() - 14.0); };
+            PaintSwrLook(painter, QRectF(rect()), _look, _points, _startMhz, _stopMhz, empty, extras);
+        } else {
+            PaintSwrLook(painter, QRectF(rect()).adjusted(0, 0, 0, -stripH), _look, _points, _startMhz, _stopMhz, empty);
+            if (stripH > 0) PaintStrip(painter, height() - stripH, 14.0, width() - 14.0);   // the looks draw their plot 14 px in from each side
+        }
         return;
     }
+    if (stripH > 0) PaintStrip(painter, height() - stripH, kChartMargin, width() - kChartMargin);
 
     const int w = width();
-    const int h = height();
+    const int h = height() - stripH;
     const int margin = kChartMargin;
 
     const double minFreq = _startMhz;

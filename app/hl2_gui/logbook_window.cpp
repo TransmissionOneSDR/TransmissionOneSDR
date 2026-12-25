@@ -675,6 +675,7 @@ void LogbookWindow::SwitchLog(const std::string& logKey) {
     // logs here, its worked-QSO dots and live-spot band filter would
     // silently stay on the OLD log until Maps is closed and reopened.
     if (_mapsWindow) _mapsWindow->SetLogKey(logKey);
+    if (_statsWindow && _statsWindow->isVisible()) _statsWindow->SetLogKey(logKey);
 }
 
 void LogbookWindow::PrefillDateTime() {
@@ -919,6 +920,7 @@ void LogbookWindow::OnSubmitClicked() {
         PrefillRstFromLiveMeter();
     }
     RefreshTable();
+    RefreshLogViews();
 }
 
 void LogbookWindow::StartEditQso(const Qso& q) {
@@ -1012,6 +1014,7 @@ void LogbookWindow::DeleteSelectedRow() {
     _repo->DeleteQso(_activeLogKey, id);
     if (_editingId.has_value() && *_editingId == id) CancelEdit();
     RefreshTable();
+    RefreshLogViews();
 }
 
 void LogbookWindow::OnContestModeToggled(bool on) {
@@ -1144,6 +1147,7 @@ void LogbookWindow::OnImportAdifClicked() {
     }
 
     RefreshTable();
+    RefreshLogViews();
     QString msg = QString("Imported %1 QSOs.").arg(added);
     if (duplicates > 0) msg += QString("\n%1 already in the log (skipped).").arg(duplicates);
     QMessageBox::information(this, "Import ADIF", msg);
@@ -1201,6 +1205,7 @@ void LogbookWindow::OnImportCsvClicked() {
         ++added;
     }
     RefreshTable();
+    RefreshLogViews();
 
     QString msg = QString("Imported %1 QSOs.").arg(added);
     if (duplicates > 0) msg += QString("\n%1 already in the log (skipped).").arg(duplicates);
@@ -1306,6 +1311,11 @@ void LogbookWindow::OnLookupNameClicked() {
     }
     _hamQthStatusLabel->setText("HamQTH: looking up " + callsign + "...");
     _hamQthService->Lookup(callsign);
+}
+
+void LogbookWindow::RefreshLogViews() {
+    if (_statsWindow && _statsWindow->isVisible()) _statsWindow->SetLogKey(_activeLogKey);
+    if (_mapsWindow && _mapsWindow->isVisible()) _mapsWindow->Refresh();
 }
 
 void LogbookWindow::RefreshTable() {

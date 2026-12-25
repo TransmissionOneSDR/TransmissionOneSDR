@@ -54,7 +54,7 @@ void AddSwrLookMenu(QMenu& menu, int current, const std::function<void(int)>& ch
 }
 
 void PaintSwrLook(QPainter& p, const QRectF& area, int look, std::vector<std::pair<double, double>> points, double startMhz, double stopMhz,
-                  const QString& emptyText) {
+                  const QString& emptyText, const SwrLookExtras& extras) {
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
     p.fillRect(area, kBack);
@@ -92,7 +92,8 @@ void PaintSwrLook(QPainter& p, const QRectF& area, int look, std::vector<std::pa
     };
 
     if (look == 1) {   // colour strip
-        const double stripH = std::clamp(plot.height() * 0.34, 26.0, 90.0);
+        const double reserved = extras.drawBelowAxis ? extras.reservedBelowAxis : 0.0;
+        const double stripH = std::clamp((plot.height() - reserved) * 0.30, 14.0, 90.0);
         const QRectF strip(plot.left(), plot.top(), plot.width(), stripH);
         for (int x = 0; x < static_cast<int>(strip.width()); ++x) {
             const double mhz = startMhz + (stopMhz - startMhz) * (x + 0.5) / strip.width();
@@ -105,23 +106,35 @@ void PaintSwrLook(QPainter& p, const QRectF& area, int look, std::vector<std::pa
         p.setPen(QPen(kText, 2));   // the best point
         p.drawLine(QPointF(xOf(best.first), strip.top() - 6), QPointF(xOf(best.first), strip.bottom() + 6));
         axis(strip.bottom() + 8);
-        const double top = strip.bottom() + 30;
-        text(QRectF(plot.left(), top, plot.width() * 0.4, 40), Qt::AlignLeft | Qt::AlignVCenter, QString("%1:1").arg(best.second, 0, 'f', 2), SwrColor(best.second), 2.8, true);
-        text(QRectF(plot.left(), top + 40, plot.width() * 0.4, 20), Qt::AlignLeft | Qt::AlignVCenter, QString("best, at %1 MHz").arg(best.first, 0, 'f', 3), kDim, 0.95);
-        const QString windowText = hasWindow ? QString("2:1 window  %1 to %2 MHz  (%3 kHz)").arg(points[lo].first, 0, 'f', 3).arg(points[hi].first, 0, 'f', 3).arg((points[hi].first - points[lo].first) * 1000.0, 0, 'f', 0)
-                                              : QString("No point reaches 2:1");
-        text(QRectF(plot.left() + plot.width() * 0.4, top + 4, plot.width() * 0.6, 24), Qt::AlignRight | Qt::AlignVCenter, windowText, hasWindow ? QColor(241, 196, 15) : kDim, 1.0, true);
-        // colour key
+        if (extras.drawBelowAxis) extras.drawBelowAxis(strip.bottom() + 26);   // right under the frequency labels
+        const double top = strip.bottom() + 30 + reserved;
+        // The big reading at its full size, and everything else on one line beside it: where the best point is, the colour key, the 2:1 window.
+        const QString bigText = QString("%1:1").arg(best.second, 0, 'f', 2);
+        text(QRectF(plot.left(), top, plot.width() * 0.4, 40), Qt::AlignLeft | Qt::AlignVCenter, bigText, SwrColor(best.second), 2.8, true);
+        const auto widthOf = [&](const QString& s, double scale, bool bold) {
+            QFont f = base;
+            f.setPointSizeF(std::max(6.0, base.pointSizeF() * scale));
+            f.setBold(bold);
+            return QFontMetricsF(f).horizontalAdvance(s);
+        };
+        const double lineY = top + 11.0;   // centred on the big reading
+        double lx = plot.left() + widthOf(bigText, 2.8, true) + 24.0;
+        const QString bestText = QString("best, at %1 MHz").arg(best.first, 0, 'f', 3);
+        const double bestW = widthOf(bestText, 0.95, false) + 6.0;
+        text(QRectF(lx, lineY, bestW, 18), Qt::AlignLeft | Qt::AlignVCenter, bestText, kDim, 0.95);
+        lx += bestW + 14.0;
         const struct Key { const char* label; double swr; } keys[] = {{"under 1.5", 1.0}, {"under 2", 1.7}, {"under 3", 2.5}, {"3 or more", 4.0}};
-        double kx = plot.left() + plot.width() * 0.4;
-        const double ky = top + 38;
         for (const Key& k : keys) {
             p.setPen(Qt::NoPen);
             p.setBrush(SwrColor(k.swr));
-            p.drawRoundedRect(QRectF(kx, ky + 3, 12, 12), 3, 3);
-            text(QRectF(kx + 16, ky, 68, 18), Qt::AlignLeft | Qt::AlignVCenter, k.label, kDim, 0.8);
-            kx += std::max(58.0, plot.width() * 0.6 / 4.0);
+            p.drawRoundedRect(QRectF(lx, lineY + 3, 12, 12), 3, 3);
+            const double labelW = widthOf(k.label, 0.8, false) + 4.0;
+            text(QRectF(lx + 16, lineY, labelW, 18), Qt::AlignLeft | Qt::AlignVCenter, k.label, kDim, 0.8);
+            lx += 16.0 + labelW + 10.0;
         }
+        const QString windowText = hasWindow ? QString("2:1 window  %1 to %2 MHz  (%3 kHz)").arg(points[lo].first, 0, 'f', 3).arg(points[hi].first, 0, 'f', 3).arg((points[hi].first - points[lo].first) * 1000.0, 0, 'f', 0)
+                                              : QString("No point reaches 2:1");
+        text(QRectF(lx, lineY - 3, std::max(0.0, plot.right() - lx), 24), Qt::AlignRight | Qt::AlignVCenter, windowText, hasWindow ? QColor(241, 196, 15) : kDim, 1.0, true);
     } else {   // bars
         constexpr double kMax = 6.0;
         const QRectF bars(plot.left() + 30, plot.top(), plot.width() - 30, plot.height() - 18);

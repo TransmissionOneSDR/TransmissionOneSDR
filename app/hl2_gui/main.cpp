@@ -59,6 +59,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "eq_style_widget.hpp"
 #include "gpu_detection.hpp"
 #include "main_window.hpp"
+#include "front_guard.hpp"
 #include "accessibility_auto_namer.hpp"
 #include "tooltip_catalog.hpp"
 #include <QDesktopServices>
@@ -491,10 +492,12 @@ void SeedDefaultSettingsOnFirstLaunch() {
     if (!settings.allKeys().isEmpty()) {
         return;  // real settings already exist - not a fresh install, leave them alone
     }
-    // A fresh install opens the TX and RX Meters windows (user, 2026-11-27). Done last, after the bundled defaults are in.
+    // A fresh install opens the TX and RX Meters windows (user, 2026-11-27), showing every meter; Power and SWR are part of TX Meters.
+    // Done last, after the bundled defaults are in.
     const auto openDefaults = qScopeGuard([] {
         QSettings fresh;
         hl2::gui::OpenDefaultWindows(fresh);
+        hl2::gui::SetFreshInstallMeters(fresh);
     });
     const QString defaultsPath = QCoreApplication::applicationDirPath() + "/defaults.reg";
     if (!QFileInfo::exists(defaultsPath)) {
@@ -831,6 +834,7 @@ int main(int argc, char** argv) {
     }
     hl2::gui::MainWindow window;
     window.show();
+    new hl2::gui::FrontGuard(&window);   // HUDs and the like never lie over a menu, or over Settings and other windows in use
     if (!loupedeckMessage.isEmpty()) {   // before the other start-up notices are timed, so two dialogs never stack
         QMessageBox::information(&window, "Loupedeck CT set-up", loupedeckMessage);
         // Opening these hands them to the Loupedeck software, which installs them itself.

@@ -508,9 +508,13 @@ void HeardWindow::HudHeartbeat() {
     }
 }
 
+void HeardWindow::ReloadHome() { _map->SetHome(HomeFromSettings()); }
+
 void HeardWindow::showEvent(QShowEvent* event) {
     QMainWindow::showEvent(event);
-    _map->SetHome(HomeFromSettings());
+    ReloadHome();
+    if (!event->spontaneous())   // opened, not restored from minimised (that keeps what was being typed); the PSK map may have changed it
+        _callEdit->setText(QSettings().value("heard/callsign", _callEdit->text()).toString().toUpper());
     _timer->start();
     UpdateRefreshButton();
 }

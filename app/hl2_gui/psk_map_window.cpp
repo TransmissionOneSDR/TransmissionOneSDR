@@ -125,7 +125,10 @@ void PskMapWindow::Load() {
 
 void PskMapWindow::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
-    if (!_loaded) Load();   // loaded the first time it is shown, never at start-up
+    const QString call = QSettings().value("heard/callsign", _callEdit->text()).toString().toUpper();   // Where I'm Heard may have changed it
+    const bool changed = !event->spontaneous() && call != _callEdit->text().trimmed().toUpper();   // not on a restore from minimised
+    if (changed) _callEdit->setText(call);
+    if (!_loaded || changed) Load();   // loaded the first time it is shown, never at start-up
 }
 
 void PskMapWindow::closeEvent(QCloseEvent* event) {

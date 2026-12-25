@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <QByteArray>
+#include <QColor>
 #include <QDateTime>
 #include <QString>
 #include <QWidget>
@@ -108,6 +109,8 @@ private:
     void FitWindowToList();
     int _listLayout = 0;
     void PaintList(QPainter& painter, const QDateTime& utc);
+    [[nodiscard]] QColor FlashColour() const;   // the accent, a HUD's own where it has one
+    bool _flashing = false;   // the Contact clock was lit when last looked at
     bool _list = false;
     bool _made = false;   // the constructor is done: from here on a window resizes itself to its view
     void ResizeForView();

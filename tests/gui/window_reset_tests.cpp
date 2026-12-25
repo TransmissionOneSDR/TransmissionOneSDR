@@ -50,6 +50,15 @@ TEST_CASE("A requested window reset removes the layout once, keeps the rest and 
     CHECK(settings.contains("mainWindow/geometry"));
 }
 
+TEST_CASE("A fresh install starts with every meter shown, Power and SWR inside TX Meters", "[gui][windowreset]") {
+    QTemporaryDir dir;
+    QSettings settings(dir.filePath("fresh.ini"), QSettings::IniFormat);
+    SetFreshInstallMeters(settings);
+    CHECK(settings.value("txMeters/look", 1).toInt() == 0);
+    CHECK(settings.value("rxMeters/look", 1).toInt() == 0);
+    CHECK_FALSE(settings.value("txPowerSwrOwnWindow/shown", false).toBool());
+}
+
 TEST_CASE("A requested noise reset takes the receive noise settings only, once, with a backup", "[gui][windowreset]") {
     QTemporaryDir dir;
     QSettings settings(dir.filePath("live.ini"), QSettings::IniFormat);

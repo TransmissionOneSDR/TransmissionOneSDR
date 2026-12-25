@@ -33,9 +33,11 @@ TEST_CASE("The cross-needle meter takes a chosen range and colours, the window a
     window.SetReading(5.0, 1.5);
     CHECK(window.Range() == 20.0);
     QSettings().setValue("crossNeedle/range", 200);
+    window.LoadLook();   // the options are kept in memory: read them again after changing them from outside
     window.SetReading(5.0, 1.5);
     CHECK(window.Range() == 200.0);
     QSettings().setValue("crossNeedle/range", 0);
+    window.LoadLook();
 
     const QColor mine(255, 0, 255);
     CHECK_FALSE(Has(window.grab().toImage(), mine));

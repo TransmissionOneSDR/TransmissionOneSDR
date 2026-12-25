@@ -125,7 +125,7 @@ public:
     void ShowStatsWindow();
 
     /// A contact was written to the log from outside this window (automatic FT8/FT4 logging): the list is read again.
-    void NoteContactAdded() { RefreshTable(); }
+    void NoteContactAdded() { RefreshTable(); RefreshLogViews(); }
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -140,6 +140,7 @@ private:
     void ShowMapsWindow();
     void SwitchLog(const std::string& logKey);
     void RefreshTable();
+    void RefreshLogViews();   // an open Stats or Maps window, after the log itself changes
     void PrefillDateTime();
     void PrefillRstFromLiveMeter();
     void UpdateLocalTimeLabel();

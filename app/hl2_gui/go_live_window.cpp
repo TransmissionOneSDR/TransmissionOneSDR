@@ -241,6 +241,11 @@ void GoLiveWindow::closeEvent(QCloseEvent* event) {
     hide();
 }
 
+void GoLiveWindow::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    QTimer::singleShot(0, this, [this] { resize(width(), layout()->totalHeightForWidth(width())); });
+}
+
 void GoLiveWindow::ApplyDestinationDefaults() {
     if (_destinationCombo->currentIndex() == 0) _serverEdit->setText(kYouTubeServer);
 }
@@ -469,6 +474,8 @@ void GoLiveWindow::UpdateStatus() {
         _fastCapture.reset();
         UpdateEnabledState();
     }
+    // A longer message, or an extra row, still gets its room.
+    if (const int needed = layout()->totalHeightForWidth(width()); isVisible() && needed > height()) resize(width(), needed);
 }
 
 } // namespace hl2::gui

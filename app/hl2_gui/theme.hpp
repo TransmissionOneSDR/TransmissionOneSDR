@@ -203,7 +203,7 @@ inline constexpr InterfaceStyle kInterfaceStyles[] = {
 inline QString CurrentInterfaceStyle() {
     // HL2_GRAB_STYLE=<id> (developer aid for screenshots): use that style for this run only, saving nothing.
     const QString id = qEnvironmentVariableIsSet("HL2_GRAB_STYLE") ? qEnvironmentVariable("HL2_GRAB_STYLE")
-                                                                  : QSettings().value("gui/interfaceStyle", "taskbar").toString();
+                                                                  : QSettings().value("gui/interfaceStyle", "flat").toString();
     for (const auto& style : kInterfaceStyles)
         if (id == QLatin1String(style.id)) return id;
     return QStringLiteral("flat");

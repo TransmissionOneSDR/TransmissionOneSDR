@@ -55,3 +55,19 @@ TEST_CASE("A layout is saved and put back at the next start, leaving other setti
     DeleteSavedLayout(settings, "Contest");
     CHECK(SavedLayoutNames(settings).isEmpty());
 }
+TEST_CASE("An imported window layout is put back after the closing app has written over it", "[gui]") {
+    QTemporaryDir dir;
+    QSettings from(dir.filePath("from.ini"), QSettings::IniFormat);
+    QSettings live(dir.filePath("live.ini"), QSettings::IniFormat);
+    from.setValue("radio/lastFrequencyMhz", 14.2);
+    from.setValue("logbookWindow/shown", true);
+    from.setValue("tx/micGainDb", 3.0);
+    hl2::gui::RequestImportedLayout(from, live);
+    live.setValue("radio/lastFrequencyMhz", 7.1);   // what closing writes
+    live.setValue("logbookWindow/shown", false);
+    hl2::gui::RunLayoutRequest(live);
+    CHECK(live.value("radio/lastFrequencyMhz").toDouble() == 14.2);
+    CHECK(live.value("logbookWindow/shown").toBool());
+    CHECK_FALSE(live.contains("tx/micGainDb"));
+    CHECK_FALSE(live.contains("layoutRequest/imported"));
+}

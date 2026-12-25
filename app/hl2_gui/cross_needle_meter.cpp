@@ -93,6 +93,7 @@ void SetCrossNeedleSource(std::function<CrossNeedlePower()> source) { Source() =
 CrossNeedleMeter::CrossNeedleMeter(QWidget* parent, bool hud) : QWidget(parent, hud ? Qt::Widget : Qt::Window), _hud(hud) {
     setToolTip("<qt>Left scale: forward power. Right scale: reflected power. Read the SWR from the curve where the two needles cross. "
                "Right-click for the range, what is drawn and the colours.</qt>");
+    LoadLook();
     if (!hud) {
         setWindowTitle("Transmission One SDR Power and SWR");
         setMinimumSize(320, 270);
@@ -111,11 +112,25 @@ CrossNeedleMeter::CrossNeedleMeter(QWidget* parent, bool hud) : QWidget(parent, 
 }
 
 QString CrossNeedleMeter::Key(const char* name) const { return QString(_hud ? "crossNeedleHud/" : "crossNeedle/") + name; }
-bool CrossNeedleMeter::Option(const char* name, bool otherwise) const { return QSettings().value(Key(name), otherwise).toBool(); }
+bool CrossNeedleMeter::Option(const char* name, bool otherwise) const {
+    const QVariant saved = _look.value(QString::fromLatin1(name));
+    return saved.isValid() ? saved.toBool() : otherwise;
+}
+
+// The meter is painted ten times a second: it reads its saved options here, when it is made, shown or changed, and not on every paint.
+void CrossNeedleMeter::LoadLook() {
+    const QSettings settings;
+    _look.clear();
+    for (const char* name : {"range", "curves", "figures", "face", "glow"}) _look.insert(QString::fromLatin1(name), settings.value(Key(name)));
+    for (const ColourChoice& colour : kColours) {
+        const QString name = QString("colour/") + colour.key;
+        _look.insert(name, settings.value(Key(name.toLatin1().constData())));
+    }
+}
 
 QColor CrossNeedleMeter::ColourNow(Colour which) const {
     const int i = static_cast<int>(which);
-    const QColor saved(QSettings().value(Key("colour/") + kColours[i].key).toString());
+    const QColor saved(_look.value(QString("colour/") + kColours[i].key).toString());
     if (saved.isValid()) return saved;
     const bool bare = _hud && !Option("face", false);   // over the spectrum the writing has to be light
     switch (which) {
@@ -134,44 +149,55 @@ void CrossNeedleMeter::SetColour(Colour which, const QColor& colour) {
     const QString key = Key("colour/") + kColours[static_cast<int>(which)].key;
     if (colour.isValid()) QSettings().setValue(key, colour.name());
     else QSettings().remove(key);
+    LoadLook();
     update();
 }
 
 void CrossNeedleMeter::FillMenu(QMenu& menu) {
+    menu.setToolTipsVisible(true);
     QMenu* ranges = menu.addMenu("Power range");
+    ranges->setToolTipsVisible(true);
+    ranges->setToolTip("The full-scale power of the forward needle. Follow the power picks 20, 200 or 2000 W by itself and drops back after three quiet seconds; a fixed range stays put.");
     auto* group = new QActionGroup(ranges);
-    const int chosen = QSettings().value(Key("range"), 0).toInt();
+    const int chosen = _look.value("range").toInt();
     for (int watts : {0, 20, 200, 2000}) {
         QAction* action = ranges->addAction(watts == 0 ? QString("Follow the power") : QString("%1 W").arg(watts));
         action->setCheckable(true);
         action->setChecked(watts == chosen);
+        action->setToolTip(watts == 0 ? "The range follows the power sent: 20, 200 or 2000 W." : QString("Full scale is %1 W, whatever power is sent.").arg(watts));
         group->addAction(action);
         connect(action, &QAction::triggered, this, [this, watts] {
             QSettings().setValue(Key("range"), watts);
+            LoadLook();
             _rangeNeededMs = 0;   // take it at the next reading, without the three-second wait
             update();
         });
     }
-    const auto toggle = [this, &menu](const QString& text, const char* name, bool otherwise) {
+    const auto toggle = [this, &menu](const QString& text, const char* name, bool otherwise, const QString& tip) {
         QAction* action = menu.addAction(text);
         action->setCheckable(true);
         action->setChecked(Option(name, otherwise));
+        action->setToolTip(tip);
         connect(action, &QAction::triggered, this, [this, name](bool on) {
             QSettings().setValue(Key(name), on);
+            LoadLook();
             update();
         });
     };
-    toggle("SWR curves", "curves", true);
-    toggle("Power and SWR in figures", "figures", true);
-    if (_hud) toggle("Show the meter face", "face", false);
-    else toggle("Lamp glow", "glow", true);
+    toggle("SWR curves", "curves", true, "Draws the curved lines of equal SWR across the face. Where the two needles cross tells the SWR.");
+    toggle("Power and SWR in figures", "figures", true, "Writes the SWR and the forward and reflected power as numbers in the bar at the bottom.");
+    if (_hud) toggle("Show the meter face", "face", false, "Off: only the needles and writing show over the spectrum. On: the meter face is drawn behind them.");
+    else toggle("Lamp glow", "glow", true, "A warm light fading out from the middle of the face. Off gives a flat face colour.");
 
     QMenu* colours = menu.addMenu("Colours");
+    colours->setToolTipsVisible(true);
+    colours->setToolTip("The colour of each part of the meter, or a ready-made set. This look is kept apart for the window and the HUD.");
     for (int i = 0; i < kColourCount; ++i) {
         const auto which = static_cast<Colour>(i);
         QPixmap swatch(14, 14);
         swatch.fill(ColourNow(which));
         QAction* action = colours->addAction(QIcon(swatch), QString::fromLatin1(kColours[i].name) + "...");
+        action->setToolTip(QString("Pick the colour of: %1.").arg(QString::fromLatin1(kColours[i].name).toLower()));
         connect(action, &QAction::triggered, this, [this, which, i] {
             const Colour one = which;
             QColorDialog dialog(ColourNow(one));
@@ -183,13 +209,18 @@ void CrossNeedleMeter::FillMenu(QMenu& menu) {
     }
     colours->addSeparator();
     for (const Preset& preset : kPresets) {
-        connect(colours->addAction(preset.name), &QAction::triggered, this, [this, &preset] {
+        QAction* set = colours->addAction(preset.name);
+        set->setToolTip("Sets every colour of the meter to this ready-made set.");
+        connect(set, &QAction::triggered, this, [this, &preset] {
             for (int i = 0; i < kColourCount; ++i) SetColour(static_cast<Colour>(i), QColor(preset.colours[i]));
             if (_hud) QSettings().setValue(Key("face"), true);   // a face preset is meant to be seen
+            LoadLook();
             update();
         });
     }
-    connect(colours->addAction(_hud ? "Built-in colours" : "Warm lamp (built-in)"), &QAction::triggered, this, [this] {
+    QAction* builtIn = colours->addAction(_hud ? "Built-in colours" : "Warm lamp (built-in)");
+    builtIn->setToolTip("Puts every colour back to the one the program came with.");
+    connect(builtIn, &QAction::triggered, this, [this] {
         for (int i = 0; i < kColourCount; ++i) SetColour(static_cast<Colour>(i), {});
     });
 }
@@ -203,6 +234,7 @@ void CrossNeedleMeter::contextMenuEvent(QContextMenuEvent* event) {
 
 void CrossNeedleMeter::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    LoadLook();
     _timer->start();
 }
 
@@ -215,7 +247,7 @@ void CrossNeedleMeter::hideEvent(QHideEvent* event) {
 void CrossNeedleMeter::SetReading(double forwardW, double swr) {
     const double forward = std::max(0.0, forwardW);
     const double reflected = forward > 0.0 ? ReflectedFromSwr(forward, swr) : 0.0;
-    const int fixed = QSettings().value(Key("range"), 0).toInt();
+    const int fixed = _look.value("range").toInt();
     const double wanted = fixed > 0 ? fixed : CrossNeedleRangeFor(forward);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     double range = _rangeW;

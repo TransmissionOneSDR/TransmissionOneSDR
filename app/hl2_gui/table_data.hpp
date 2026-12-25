@@ -83,7 +83,7 @@ struct DecodeFilter {
 // ---- HUD item kinds and on/off buttons ---------------------------------------------------------------------------------------------
 
 // Kinds: 0 meter, 1 band buttons, 2 mode buttons, 3-5 graphic EQs, 6-8 and 14 lists, 9 on/off buttons, 10 TX spectrum, 11 rotator, 12 antenna switch, 13 amplifier, 14 shortwave station list, 15 live map, 16 beacon monitor, 17 FreeDV Reporter stations list, 18 voice keyer. Named so a new kind cannot be taken for a list or an EQ.
-[[nodiscard]] bool IsKnownKind(int kind);   // 0-45; a saved item of any other kind is left out on load
+[[nodiscard]] bool IsKnownKind(int kind);   // 0-46; a saved item of any other kind is left out on load
 [[nodiscard]] bool IsEqKind(int kind);
 [[nodiscard]] bool IsListKind(int kind);
 [[nodiscard]] bool IsViewKind(int kind);    // 29 camera, 30 YouTube chat, 31 PSK Reporter map, 32 Loupedeck CT layout, 33 TX meter board, 34 RX meter board, 35 digital decode board, 36 DX spot board, 37 PureSignal board, 38 live captions board, 39 round dial, 40 world clocks, 41 effect meters, 42 audio interface panel, 43 the Solo-style one

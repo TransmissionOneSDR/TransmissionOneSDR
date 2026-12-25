@@ -57,6 +57,8 @@ public:
 
 protected:
     void hideEvent(QHideEvent* event) override;
+    /// No empty strip under the last line: the window takes the height its contents need at this width.
+    void showEvent(QShowEvent* event) override;
 
 private:
     void FillProfiles(QComboBox* box, const QString& none, const QString& chosen);

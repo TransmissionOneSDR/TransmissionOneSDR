@@ -319,7 +319,23 @@ WorldClockWidget::WorldClockWidget(QWidget* parent) : QWidget(parent), _places(L
         SetLookKey(_lookKey);
     });
     timer->start(500);
+    // A station picked from a spot: drawn smoothly while its clock is lit, and once more to clear it.
+    auto* flashTimer = new QTimer(this);
+    connect(flashTimer, &QTimer::timeout, this, [this] {
+        const bool lit = ContactFlash(QDateTime::currentMSecsSinceEpoch()) > 0.0;
+        if (isVisible() && (lit || _flashing)) {
+            NoticeShape();   // the first pick adds a clock
+            update();
+        }
+        _flashing = lit;
+    });
+    flashTimer->start(50);
     _made = true;
+}
+
+QColor WorldClockWidget::FlashColour() const {
+    const QString preset = window()->property("HudAccentPreset").toString();
+    return preset.isEmpty() ? AccentColorFor(this) : AccentColor(preset);
 }
 
 void WorldClockWidget::SetLookKey(const QString& key) {
@@ -447,6 +463,7 @@ void WorldClockWidget::PaintList(QPainter& painter, const QDateTime& utc) {
         const bool isContact = i >= places;
         const WorldPlace place = isContact ? WorldPlace{ContactClockName(*contact), contact->zone} : _places[static_cast<size_t>(i)];
         _dials.push_back(line);
+        const double flash = isContact ? ContactFlash(QDateTime::currentMSecsSinceEpoch()) : 0.0;
         if (i == onCt) painter.fillRect(line, QColor(255, 176, 0, 50));
         else if ((i % rows) % 2 == 1) painter.fillRect(line, QColor(255, 255, 255, 12));
 
@@ -466,7 +483,14 @@ void WorldClockWidget::PaintList(QPainter& painter, const QDateTime& utc) {
             font.setPixelSize(std::max(8, static_cast<int>(row * size)));
             font.setBold(mono);
             painter.setFont(font);
-            painter.setPen(colour);
+            QColor shade = colour;
+            if (flash > 0.0) {   // to the accent colour and back, as a spot list does
+                const QColor accent = FlashColour();
+                shade = QColor::fromRgbF(colour.redF() + (accent.redF() - colour.redF()) * flash,
+                                         colour.greenF() + (accent.greenF() - colour.greenF()) * flash,
+                                         colour.blueF() + (accent.blueF() - colour.blueF()) * flash);
+            }
+            painter.setPen(shade);
             const QRectF box(line.left() + wide * from, line.top(), wide * (to - from), row);
             painter.drawText(box, align | Qt::AlignVCenter, QFontMetricsF(font).elidedText(text, Qt::ElideRight, box.width()));
         };
@@ -516,6 +540,16 @@ void WorldClockWidget::paintEvent(QPaintEvent*) {
             painter.save();
             painter.setPen(QPen(QColor(255, 176, 0), std::max(2.0, spot.width() / 40.0)));
             painter.setBrush(Qt::NoBrush);
+            painter.drawEllipse(spot);
+            painter.restore();
+        }
+        if (const double flash = i >= places ? ContactFlash(QDateTime::currentMSecsSinceEpoch()) : 0.0; flash > 0.0) {
+            QColor ring = FlashColour(), glow = ring;
+            ring.setAlphaF(static_cast<float>(flash));
+            glow.setAlphaF(static_cast<float>(flash * 0.4));
+            painter.save();
+            painter.setPen(QPen(ring, std::max(3.0, spot.width() / 25.0)));
+            painter.setBrush(glow);
             painter.drawEllipse(spot);
             painter.restore();
         }

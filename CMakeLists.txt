@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.23)
-project(TransmissionOneSDR VERSION 0.1.0 LANGUAGES CXX C)
+project(TransmissionOneSDR VERSION 0.2.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +14,12 @@ if(MSVC)
     add_compile_options(/FS)
     # /bigobj: main_window.cpp is too big for the default object format (C1128) under Ninja.
     add_compile_options(/bigobj)
+    # 2026-12-21: keep the folder this source tree sits in (and so the user name in it) out of the program files: the compiler
+    # writes the full path of each source file into the program for assertions and log messages. /d1trimfile cuts that prefix off.
+    file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" HL2_SOURCE_DIR_NATIVE)
+    add_compile_options("/d1trimfile:${HL2_SOURCE_DIR_NATIVE}" "/d1trimfile:${CMAKE_SOURCE_DIR}")
+    # ...and the path of the .pdb the linker would record.
+    add_link_options(/PDBALTPATH:%_PDB%)
     # /MP, 2026-12-20 - compile the files of one target in parallel (one cl.exe per core). /FS above makes this
     # safe for the shared .pdb files.
     # Optional compiler cache (off by default): cmake -DHL2_USE_SCCACHE=ON. Helps clean rebuilds and branch switches.
@@ -158,9 +164,9 @@ set(CPACK_PACKAGE_NAME "Transmission One SDR")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "Transmission One SDR")
 set(CPACK_PACKAGE_VENDOR "68CT080")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_PACKAGE_VERSION_MAJOR "0")
-set(CPACK_PACKAGE_VERSION_MINOR "1")
-set(CPACK_PACKAGE_VERSION_PATCH "0")
+set(CPACK_PACKAGE_VERSION_MAJOR "${PROJECT_VERSION_MAJOR}")
+set(CPACK_PACKAGE_VERSION_MINOR "${PROJECT_VERSION_MINOR}")
+set(CPACK_PACKAGE_VERSION_PATCH "${PROJECT_VERSION_PATCH}")
 set(CPACK_PACKAGE_DESCRIPTION "Transmission One SDR - software for the Hermes Lite 2 SDR transceiver")
 
 # Windows installer settings (NSIS)
@@ -420,4 +426,9 @@ endforeach()
 # Wisdo m files are NOT included in installer - app regenerates on first run
 # This ensures fresh WDSP computation cache is created per user's hardware
 
+# The installer's file name says which edition it is: the one with the SDR receivers (their helpers are in this tree) or without.
+set(CPACK_PACKAGE_FILE_NAME "Transmission One SDR-${PROJECT_VERSION}-win64")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sdrplay_helper")
+    string(APPEND CPACK_PACKAGE_FILE_NAME "-with-receivers")
+endif()
 include(CPack)

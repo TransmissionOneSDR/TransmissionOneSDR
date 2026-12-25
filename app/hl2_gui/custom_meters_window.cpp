@@ -2129,6 +2129,13 @@ public:
                     if (target != _type && _typeChosen) _typeChosen(target);
                     ShowChosen();
                 });
+                const QString tip = baseMap == "osm"         ? QStringLiteral("Shows the live map as a street map.")
+                                    : baseMap == "satellite" ? QStringLiteral("Shows the live map as satellite pictures.")
+                                    : baseMap == "topo"      ? QStringLiteral("Shows the live map with hills and contours.")
+                                    : baseMap == "space"     ? QStringLiteral("Shows the live map as the earth seen from space.")
+                                    : type == 2              ? QStringLiteral("Shows the propagation map. Press again to go back to the map.")
+                                                             : QStringLiteral("Shows the 3D globe. Press again to go back to the map.");
+                button->setToolTip("<qt>" + tip + "</qt>");
                 row->Add(button, [button](double points) { button->SetDrawPoints(points); });
                 if (baseMap.isEmpty()) _buttons.push_back({button, type});
                 else _styleButtons.push_back({button, baseMap});
@@ -2142,6 +2149,7 @@ public:
 #endif
             addTab("Globe", 3, QString());
             _fullButton = new HudButton("Full screen", row);   // the same map in a window over the whole screen; Esc or its Exit button closes it
+            _fullButton->setToolTip("<qt>Shows this map over the whole screen. Press Esc or its Exit button to close it.</qt>");
             _fullButton->SetNoFill(true);
             _fullButton->SetFitText(true);
             connect(_fullButton, &QPushButton::clicked, this, [this] { OpenFullScreen(); });
@@ -2586,6 +2594,10 @@ public:
         : HudViewItem(item, std::move(hooks), parent) {
         SetView(new TxBoard(this));
     }
+    // The saved height is for the tallest layout: a shorter one takes less, at the same size of lettering.
+    void Style(const QString& family, bool bold, double scale, bool outline, int heightPx) override {
+        HudViewItem::Style(family, bold, scale, outline, heightPx * TxBoard::DesignHeight(SavedTxMeterLook()) / TxBoard::kDesignHeight);
+    }
 };
 
 // The digital decodes in a drawn layout (kind 35), see decode_board.hpp.
@@ -2612,6 +2624,10 @@ public:
     HudRxBoardItem(const CustomMeterItem& item, std::function<const HudViewHooks*()> hooks, QWidget* parent)
         : HudViewItem(item, std::move(hooks), parent) {
         SetView(new RxBoard(this));
+    }
+    // The saved height is for the tallest layout: a shorter one takes less, at the same size of lettering.
+    void Style(const QString& family, bool bold, double scale, bool outline, int heightPx) override {
+        HudViewItem::Style(family, bold, scale, outline, heightPx * RxBoard::DesignHeight(SavedRxMeterLook()) / RxBoard::kDesignHeight);
     }
 };
 
@@ -2790,13 +2806,26 @@ class HudQuickSwrItem : public HudViewItem {
 public:
     HudQuickSwrItem(const CustomMeterItem& item, std::function<const HudViewHooks*()> hooks, QWidget* parent) : HudViewItem(item, std::move(hooks), parent) {
         _chart = new SwrSweepChartWidget(this);
+        _chart->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);   // follows the width the HUD has
         _chart->setContextMenuPolicy(Qt::NoContextMenu);
         SetView(_chart);
-        auto* timer = new QTimer(this);
-        timer->setInterval(300);
-        QObject::connect(timer, &QTimer::timeout, this, [this] { Refresh(); });
-        timer->start();
+        _timer = new QTimer(this);
+        _timer->setInterval(300);
+        QObject::connect(_timer, &QTimer::timeout, this, [this] { Refresh(); });
+        if (isVisible()) _timer->start();
         Refresh();
+    }
+
+protected:
+    // Only polls while the HUD is on screen.
+    void showEvent(QShowEvent* event) override {
+        HudViewItem::showEvent(event);
+        Refresh();
+        _timer->start();
+    }
+    void hideEvent(QHideEvent* event) override {
+        _timer->stop();
+        HudViewItem::hideEvent(event);
     }
 
 private:
@@ -2815,6 +2844,7 @@ private:
         for (; _count < state.points.size(); ++_count) _chart->AddPoint(state.points[_count].first, state.points[_count].second);
     }
     SwrSweepChartWidget* _chart = nullptr;
+    QTimer* _timer = nullptr;
     int _generation = -1;
     size_t _count = 0;
 };
@@ -3621,7 +3651,7 @@ const Single singles[] = {
     {"effectmeters", "Effect meters", 41, 170, 460},
     {"sysmonitor", "CPU and network monitor", 44, 300, 220},
     {"crossneedle", "Cross-needle power and SWR", 45, 300, 360},
-    {"swrsweep", "Quick SWR sweep", 46, 200, 420},
+    {"swrsweep", "Quick SWR sweep", 46, 160, 420},
     {"interface", "Audio interface panel", 42, 220, 760},
     {"interfacesolo", "Audio interface panel (Solo)", 43, 220, 520},
 };
@@ -4589,8 +4619,12 @@ void CustomMeterGroupWindow::ShowOptionsMenu(const QPoint& globalPos) {
     }
     if (_groupId == QLatin1String("winhud.swrsweep") && QuickSwrModeChanger()) {
         menu->addSeparator();
+        menu->setToolTipsVisible(true);
         for (const auto& [text, mode] : {std::pair<const char*, int>{"Change to the strip under the spectrum", 0}, {"Change to a normal window", 2}}) {
-            connect(menu->addAction(text), &QAction::triggered, this, [this, mode] {
+            QAction* move = menu->addAction(text);
+            move->setToolTip(mode == 0 ? "Moves the SWR chart to the strip under the spectrum, where the scope shows, and closes this HUD."
+                                       : "Moves the SWR chart to a small window of its own and closes this HUD.");
+            connect(move, &QAction::triggered, this, [this, mode] {
                 QuickSwrModeChanger()(mode);
                 QTimer::singleShot(0, this, [this] { close(); });   // after the menu has finished
             });
@@ -4892,7 +4926,6 @@ CustomMetersPanel::CustomMetersPanel(MainWindow* mainWindow, QWidget* parent) : 
     });
     SetDxBoardHooks(_mainWindow->MakeDxHooks());
     SetSystemMonitorRadioSource([mw = _mainWindow] { return mw->RadioTrafficNow(); });
-    SetCrossNeedleSource([mw = _mainWindow] { return mw->CrossNeedleNow(); });
     SetDxLookHandler([self = QPointer<CustomMetersPanel>(this)] {
         if (!self) return;
         QTimer::singleShot(0, self.data(), [self] {

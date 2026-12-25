@@ -4,9 +4,11 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QHash>
 #include <QLocale>
 
 #include <cmath>
+#include <mutex>
 
 namespace hl2::gui {
 
@@ -48,8 +50,22 @@ QString PlaceForGrid(const QString& grid) {
         return PlaceList(file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray());
     }();
     const QString g = grid.trimmed();
+    // Looking a square up scans the whole list, and the Reporter sends a few hundred stations at once, many in the same squares: remember the answers.
+    static std::mutex cacheMutex;
+    static QHash<QString, QString> cache;
+    {
+        const std::lock_guard lock(cacheMutex);
+        if (const auto hit = cache.constFind(g); hit != cache.constEnd()) return *hit;
+    }
     const auto at = MaidenheadToLatLon(g);
-    return at ? list.Describe(at->first, at->second, g.size() == 4) : QString();
+    const QString found = at ? list.Describe(at->first, at->second, g.size() == 4) : QString();
+    {
+        const std::lock_guard lock(cacheMutex);
+        constexpr int kMaxRemembered = 5000;   // far more squares than anyone sees; cleared rather than grown without end
+        if (cache.size() >= kMaxRemembered) cache.clear();
+        cache.insert(g, found);
+    }
+    return found;
 }
 
 } // namespace hl2::gui

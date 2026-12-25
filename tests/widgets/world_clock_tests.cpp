@@ -50,6 +50,20 @@ TEST_CASE("The contact clock follows the last station noted", "[worldclock]") {
     CHECK_FALSE(LastContactTime(Winter()));
 }
 
+TEST_CASE("The contact clock goes on flashing when a station is picked, then settles", "[worldclock]") {
+    FlashLastContact();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    CHECK(ContactFlash(now) > 0.9);
+    CHECK(ContactFlash(now + kContactPulseMs / 2) < 0.6);
+    CHECK(ContactFlash(now + 8 * kContactPulseMs) > 0.9);   // still flashing
+    CHECK(ContactFlash(now + kContactFlashMs) == 0.0);
+}
+
+TEST_CASE("A CB call sign is only placed when the band is given", "[worldclock]") {
+    CHECK_FALSE(FindContactTime("26AT101", {}, {}, Winter()));
+    CHECK(FindContactTime("26AT101", "11M", {}, Winter()));
+}
+
 TEST_CASE("Island territories keep their own time, not the parent country's", "[worldclock]") {
     const auto offset = [](const char* call, const char* grid = "") {
         const auto found = FindContactTime(call, "20M", grid, Winter());
@@ -128,7 +142,7 @@ TEST_CASE("World clocks can be set out in rows or columns", "[worldclock]") {
     static int argc = 1; static char a0[] = "t"; static char* argv[] = {a0, nullptr};
     if (!QApplication::instance()) new QApplication(argc, argv);
     QCoreApplication::setOrganizationName("hl2-world-clock-test");
-    QCoreApplication::setApplicationName("hl2-world-clock-test");
+    QCoreApplication::setApplicationName("hl2-world-clock-test-1");
     QSettings().clear();
     hl2::gui::WorldClockWidget clocks;
     clocks.SetLookKey("test/clockLook");
@@ -182,7 +196,7 @@ TEST_CASE("World clocks can be shown as a short digital list", "[worldclock]") {
     static int argc = 1; static char a0[] = "t"; static char* argv[] = {a0, nullptr};
     if (!QApplication::instance()) new QApplication(argc, argv);
     QCoreApplication::setOrganizationName("hl2-world-clock-test");
-    QCoreApplication::setApplicationName("hl2-world-clock-test");
+    QCoreApplication::setApplicationName("hl2-world-clock-test-2");
     QSettings().clear();
     SetLastContact({}, {});
     WorldClockWidget clocks;
@@ -223,7 +237,7 @@ TEST_CASE("A digital list on a HUD keeps the HUD's size, and a window follows th
     static int argc = 1; static char a0[] = "t"; static char* argv[] = {a0, nullptr};
     if (!QApplication::instance()) new QApplication(argc, argv);
     QCoreApplication::setOrganizationName("hl2-world-clock-test");
-    QCoreApplication::setApplicationName("hl2-world-clock-test");
+    QCoreApplication::setApplicationName("hl2-world-clock-test-3");
     QSettings().clear();
     SetLastContact({}, {});
     QWidget hud;

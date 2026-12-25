@@ -30,6 +30,15 @@
 
 ## Download and install
 
+Each release has two installers. Pick the one that matches your hardware:
+
+| Installer | For |
+|---|---|
+| `...-win64.exe` | A Hermes Lite 2 (or ANAN). No SDR receiver support. |
+| `...-win64-with-receivers.exe` | The same, plus SDRplay, RTL-SDR and RX-888 receivers. Tick the ones you have while installing; SDRplay also needs its Hardware API from sdrplay.com. RTL-SDR and RX-888 are **experimental** (not tried on real hardware). |
+
+The two install to the same place, so installing one replaces the other. The source of the receiver edition is on the `with-receivers` branch.
+
 Windows 10 (version 1809 or later) or Windows 11, 64-bit. Get the installer from the repository's **Releases** page and run it, connect the radio to the same network as the PC, and start the program - it finds the radio by itself.
 
 **New to the program?** Start with the [User Guide](docs/public/Transmission%20One%20SDR%20-%20User%20Guide.pdf) or the two-page [Overview](docs/public/Transmission%20One%20SDR%20-%20Overview.pdf). The [TX and RX wizards guide](docs/public/Transmission%20One%20SDR%20-%20TX%20and%20RX%20Wizards%20Guide.pdf) explains the setup wizards. The [Feature Summary](docs/public/Transmission%20One%20SDR%20-%20Feature%20Summary.pdf) lists everything the program does. A project website source is in `site/` (see `docs/PROMOTION_CHECKLIST.md`).

@@ -13,7 +13,7 @@ class QMenu;
 class QPainter;
 class QRect;
 
-/// Live meters for what the sound effects are doing: noise taken out, de-esser cut, reverb added. Three looks, chosen
+/// Live meters for the microphone level and what the sound effects are doing: noise taken out, de-esser cut, reverb added. Three looks, chosen
 /// in the window itself (user, 2026-12-13: "go with all 3 designs so user can choose"). The same meters go on a HUD
 /// (2026-12-14), and the window and the HUD share the choices.
 namespace hl2::gui {
@@ -41,6 +41,7 @@ struct EffectMeterSource {
     float full = 1;                // the value that fills the scale
     QString format;                // "-%1 dB" or "%1%"
     QColor colour;
+    float low = 0;                 // the value at the foot of the scale; below zero for a level, which reads "-" there
 };
 
 /// The HUD item's usual height: at this height the meters are drawn at their own size.

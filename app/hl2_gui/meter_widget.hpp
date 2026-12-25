@@ -132,11 +132,8 @@ private:
     void PaintAnalogNeedleStyle(QPainter& p, int w, int gaugeTop, int gaugeHeight, bool showPeakGhost) const;
     void PaintLedSegmentsStyle(QPainter& p, int w, int gaugeTop, int gaugeHeight) const;
     void PaintDotRowStyle(QPainter& p, int w, int gaugeTop, int gaugeHeight) const;
-    // Arc gauges and the old CB-radio meter (2026-11-22, user): a filled half-circle arc (with a white peak tick in the Peak Hold form), and a backlit meter face with a printed scale, a red
-    // zone and a black needle, as on the S / RF meters of old CB sets, in four lamp colours.
+    // Arc gauges (2026-11-22, user): a filled half-circle arc, with a white peak tick in the Peak Hold form.
     void PaintArcStyle(QPainter& p, int w, int gaugeTop, int gaugeHeight, bool showPeak) const;
-    void PaintVintageCbStyle(QPainter& p, int w, int gaugeTop, int gaugeHeight, int lamp, bool showPeak) const;
-    void PaintNeedleDialStyle(QPainter& p, int w, int gaugeTop, int gaugeHeight, bool vintage) const;   // the two needle dials (2026-12-21): dark face, cream face
     bool DrawScaleMarker(QPainter& p, const QString& style, int w, int gaugeTop, int gaugeHeight, double frac, const QColor& colour, double lengthFactor) const;   // false for the bar styles
     QString EffectiveStyle() const;
     void DrawText(QPainter& p, const QRect& rect, int flags, const QString& text) const;

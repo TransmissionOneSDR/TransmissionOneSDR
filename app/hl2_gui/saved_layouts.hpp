@@ -21,6 +21,9 @@ void DeleteSavedLayout(QSettings& settings, const QString& name);
 void RequestSaveLayout(QSettings& settings, const QString& name);
 void RequestApplyLayout(QSettings& settings, const QString& name);
 /// Called once at start-up, before any window exists.
+// Closing the app writes the window layout and last frequency it has now, over anything just imported. These are kept aside
+// and put in again at the next start.
+void RequestImportedLayout(QSettings& from, QSettings& settings);
 void RunLayoutRequest(QSettings& settings);
 
 } // namespace hl2::gui

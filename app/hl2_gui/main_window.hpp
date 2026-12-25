@@ -4,6 +4,7 @@
 
 #include "quick_swr_state.hpp"
 #include "tx_audio_check.hpp"
+#include "accessory_addon.hpp"
 #include "audio_scope.hpp"
 
 class QBoxLayout;
@@ -48,6 +49,7 @@ class QBoxLayout;
 #include "hl2/hardware/amp_band_follow.hpp"
 #include "freedv_auto_tune.hpp"
 #include "freedv_sort.hpp"
+#include "freedv_mode_follow.hpp"
 #include "hl2/audio/filter_fit.hpp"
 #include "hl2/audio/rx_assist.hpp"
 #include "auto_mode_badges.hpp"
@@ -802,6 +804,7 @@ private:
 
 private slots:
     void OnConnectClicked();
+    void ReconnectAfterRadioChange();   // Settings > Radio type picked while connected: Disconnect, then Connect to the new one
     void OnRxModeChanged(int index);
     void OnRxFilterWidthChanged();
     void OnRxFilterWidthPresetChanged(int index);
@@ -3822,6 +3825,9 @@ private:
     // (unlike _rx/_tx/_session, which only exist after ConnectWorker
     // succeeds) - see AntennaSwitchController's own remarks.
     std::unique_ptr<hl2::hardware::AntennaSwitchController> _antennaSwitch;
+    /// The four optional accessories, in the order Settings lists them and start-up connects them.
+    std::vector<hl2::gui::AccessoryAddon> _accessories;
+    void BuildAccessoryAddons();
     QLineEdit* _antennaSwitchIpEdit = nullptr;
     QPushButton* _antennaSwitchConnectButton = nullptr;
     QLabel* _antennaSwitchStatusLabel = nullptr;
@@ -4021,6 +4027,10 @@ private:
     QSpinBox* _rogerBeepLevelSpin = nullptr;
     [[nodiscard]] bool RogerBeepApplicable() const;
     void PlayRogerBeepBeforeUnkey();
+    // Unkeys for the SWR or time limit: no roger beep, and nothing that sends by itself may key again afterwards.
+    void SafetyUnkey(QAbstractButton* active);
+    bool _safetyUnkeying = false;
+    int _voxHoldoffTicks = 0;   // after a safety unkey: VOX waits for this many quiet meter ticks
     bool _voiceKeyerKeyed = false; // UI thread
     qint64 _voiceKeyerKeyedAtMs = 0;
     qint64 _voiceKeyerExpectedMs = 0;
@@ -4572,6 +4582,8 @@ private:
     QCheckBox* _freeDvReporterReportActivityCheck = nullptr;
     QCheckBox* _freeDvAutoTuneCheck = nullptr;          // tune to a station when it starts transmitting
     QCheckBox* _freeDvAutoTuneAnyBandCheck = nullptr;   // ... on other bands too
+    QCheckBox* _freeDvFollowModeCheck = nullptr;        // switch the FreeDV version to the one the station uses
+    void FollowFreeDvStationMode(const QString& reporterMode, bool chosenByHand = false);
     hl2::gui::FreeDvAutoTune _freeDvAutoTune;
     void AutoTuneToFreeDvStation(const hl2::freedv::FreeDvReporterStation& station);
     QLabel* _freeDvReporterStatusLabel = nullptr;
@@ -4791,6 +4803,8 @@ private:
     std::thread _connectThread;
     std::atomic<bool> _connectWorkerDone{true};   // false while ConnectWorker runs; Disconnect waits on it WITH events pumping (the worker hops to the GUI thread)
 
+    std::atomic<int> _connectGeneration{0};   // Disconnect moves it on, so a "connected" still waiting in the queue is ignored
+    int _connectedRadioType = 0;   // radio/type as it was when Connect was last pressed
     // Last-used frequency restore, 2026-08-16 (user: "have the radio when
     // the app is closed down and later loaded that it defaults back to the
     // last used frequency") - set on the GUI thread in OnConnectClicked()

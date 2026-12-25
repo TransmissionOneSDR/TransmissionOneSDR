@@ -31,6 +31,7 @@ void Text(QPainter& p, const QRectF& r, int flags, const QString& text, const QC
     f.setBold(true);
     // Shrunk to fit, so that long warnings are not cut off.
     while (px > 8 && !(flags & Qt::TextWordWrap) && QFontMetrics(f).horizontalAdvance(text) > r.width()) f.setPixelSize(--px);
+    while (px > 8 && (flags & Qt::TextWordWrap) && QFontMetrics(f).boundingRect(r.toRect(), flags, text).height() > r.height()) f.setPixelSize(--px);
     p.setFont(f);
     if (shadow) {
         p.setPen(QColor(0, 0, 0, 190));
@@ -89,8 +90,9 @@ struct Painter {
         Text(p, QRectF(10, 218, 40, 28), Qt::AlignLeft | Qt::AlignVCenter, "Gain", kDim, 12);
         for (int i = 0; i < 4; ++i) Button(QRectF(52 + i * 44.0, 218, 40, 28), QString::number(i + 1), AmpBoard::Gain + i + 1, s.gain == i + 1, kAmber, s.connected);
         ClearButton(QRectF(232, 218, 88, 28));
-        FollowButton(QRectF(10, 252, 140, 28));
-        Text(p, QRectF(10, 284, 310, 34), Qt::AlignLeft | Qt::TextWordWrap, s.followWarning, kAmber, 11);
+        FollowButton(QRectF(10, 252, 122, 28));
+        // Beside the button, not under it, so that the panel ends at the last row.
+        Text(p, QRectF(138, 248, 182, 38), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap, s.followWarning, kAmber, 11);
     }
 
     void Dial() {
@@ -235,6 +237,7 @@ QSize AmpBoard::DesignSize(AmpLook look) {
     switch (look) {
         case AmpLook::Strip: return {660, 90};
         case AmpLook::Safety: return {660, 196};
+        case AmpLook::FrontPanel: return {330, 290};
         default: return {330, 320};
     }
 }

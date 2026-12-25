@@ -34,6 +34,8 @@ public:
 protected:
     void closeEvent(QCloseEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
+    /// No empty strip under the last line: the window takes the height its contents need at this width.
+    void showEvent(QShowEvent* event) override;
 
 private:
     void OnGoLiveClicked();

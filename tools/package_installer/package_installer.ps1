@@ -18,7 +18,9 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $crc = Join-Path $PSScriptRoot 'nsis_crc.py'
 $work = Join-Path $env:LOCALAPPDATA 'T1-package-work'
-$name = 'Transmission One SDR-0.1.0-win64.exe'
+$config = Join-Path $repo 'build\CPackConfig.cmake'
+if ((Get-Content $config -Raw) -notmatch 'set\(CPACK_PACKAGE_FILE_NAME "([^"]+)"\)') { throw "no installer name in $config" }
+$name = "$($Matches[1]).exe"
 $cpack = (Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\*\*\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cpack.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
 if (-not $cpack) { $cpack = (Get-Command cpack -ErrorAction SilentlyContinue).Source }
 if (-not $cpack) { throw 'cpack.exe not found' }

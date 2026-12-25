@@ -11,3 +11,12 @@ TEST_CASE("A grid square is described by a town and its country", "[places]") {
     CHECK(list.Describe(-18.0, -179.9, false) == "Suva, Fiji");             // across the date line
     CHECK(list.Describe(30.0, -40.0, false).isEmpty());                     // mid-Atlantic
 }
+
+TEST_CASE("Looking up the same grid square again gives the same answer", "[places]") {
+    // Answers are remembered after the first lookup; asking again, with stray spaces, must not change them. A bad grid stays empty.
+    const QString first = hl2::gui::PlaceForGrid("IO82");
+    CHECK(hl2::gui::PlaceForGrid("IO82") == first);
+    CHECK(hl2::gui::PlaceForGrid("  IO82 ") == first);
+    CHECK(hl2::gui::PlaceForGrid("not a grid").isEmpty());
+    CHECK(hl2::gui::PlaceForGrid("not a grid").isEmpty());
+}

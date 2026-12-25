@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QVariantMap>
 #include <QWidget>
 
 #include <functional>
@@ -31,6 +32,10 @@ public:
     void SetReading(double forwardW, double swr);
     [[nodiscard]] double Range() const { return _rangeW; }
 
+    /// Reads the saved options again. Painting uses a copy kept in memory, made when the meter is built, shown or changed from its own menu:
+    /// call this if the saved options were changed some other way.
+    void LoadLook();
+
     /// The right-click choices: range, what is drawn, and colours.
     void FillMenu(QMenu& menu);
     std::function<void(QMenu&)> extraMenu;
@@ -48,6 +53,7 @@ protected:
 private:
     [[nodiscard]] QString Key(const char* name) const;
     [[nodiscard]] bool Option(const char* name, bool otherwise) const;
+    QVariantMap _look;
 
     bool _hud;
     QTimer* _timer = nullptr;

@@ -7,13 +7,11 @@ class QShowEvent;
 class QWidget;
 
 // GUI-parity Phase 2 (2026-08-13) - RX
-// Meters window: ADDITIONAL per-receiver meters beyond the always-visible
-// S-meter (which stays embedded in ReceiverPanel
-// - this window is NOT a duplicate of it). Built from real WDSP RXA
+// Meters window: per-receiver meters beyond the S-meter at the top of the
+// main window, plus a copy of that S-meter in the Classic layout
+// (2026-12-23). Built from real WDSP RXA
 // meters (RxaMeterType: AdcPk/AdcAv/AgcGain/AgcPk/AgcAv - see
-// wdsp_channel.hpp) that had no UI anywhere in this app before this port;
-// SPk/SAv (the S-meter's own two meter points) stay exclusively in
-// ReceiverPanel.
+// wdsp_channel.hpp) that had no UI anywhere in this app before this port.
 //
 // Same lazy/null-guarded pattern as TxMetersWindow - see that class's own
 // header remarks.
@@ -48,10 +46,12 @@ protected:
 private:
     void BuildUi();
     void ApplyMeterLook();   // the separate meters, or the board in the chosen layout
+    void FollowSignal();     // copies the chosen receiver's S-meter into the one here
     RxBoard* _board = nullptr;
 
     MainWindow* _mainWindow; // not owned
 
+    MeterWidget* _signalMeter = nullptr;
     MeterWidget* _adcAverageMeter = nullptr;
     MeterWidget* _adcPeakMeter = nullptr;
     MeterWidget* _agcGainMeter = nullptr;

@@ -32,11 +32,19 @@ bool IsMachineSpecificSettingKey(const QString& key) {
     return false;
 }
 
+// The one setting that names a program T1 starts. A settings file from someone else must not be able to name a different one.
+static bool IsUnsafeProgramSetting(const QString& key, const QString& value) {
+    if (key.compare("lotw/tqslPath", Qt::CaseInsensitive) != 0 || value.isEmpty()) return false;
+    const QString path = QDir::fromNativeSeparators(value);
+    return path.startsWith("//") || !QDir::isAbsolutePath(path) || QFileInfo(path).fileName().compare("tqsl.exe", Qt::CaseInsensitive) != 0;
+}
+
 void CopyAllSettings(QSettings& from, QSettings& to, bool skipMachineSpecific) {
     const QStringList keys = from.allKeys();
     for (const QString& key : keys) {
         if (IsSecretSettingKey(key) || IsEmbeddedFileKey(key)) continue;
         if (skipMachineSpecific && IsMachineSpecificSettingKey(key)) continue;
+        if (IsUnsafeProgramSetting(key, from.value(key).toString())) continue;
         to.setValue(key, from.value(key));
     }
 }
@@ -82,6 +90,8 @@ int RestoreFilesFromProfile(QSettings& profile, const std::vector<ProfileFileFol
             const QString name = key.mid(prefix.size());
             // A plain file name only: no sub-folders, no "..", no drive letters.
             if (name.isEmpty() || name != QFileInfo(name).fileName() || name.contains(':') || name.startsWith('.')) continue;
+            // Only the kinds of file an export puts in: a file from someone else must not be able to plant a program.
+            if (!QDir::match(folder.nameFilters, name)) continue;
             QDir().mkpath(folder.dir);
             QFile out(QDir(folder.dir).filePath(name));
             if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) continue;

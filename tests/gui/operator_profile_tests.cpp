@@ -195,3 +195,30 @@ TEST_CASE("The remembered Remote Radio token never goes into a settings export o
     CHECK(pair.to.value("remoteRadio/token").toString() == "my-own-token");
     CHECK(pair.to.value("remoteRadio/rememberToken").toBool());
 }
+
+TEST_CASE("An imported profile can only restore the kinds of file an export puts in", "[gui]") {
+    QTemporaryDir dir;
+    QSettings profile(dir.filePath("p.ini"), QSettings::IniFormat);
+    profile.setValue("__files__/beeps/good.WAV", "AAAA");
+    profile.setValue("__files__/beeps/tqsl.exe", "AAAA");
+    profile.setValue("__files__/beeps/tqsl.wav.bat", "AAAA");
+    CHECK(RestoreFilesFromProfile(profile, {{"beeps", dir.filePath("out"), {"*.wav"}}}) == 1);
+    CHECK(QFile::exists(dir.filePath("out/good.WAV")));
+    CHECK_FALSE(QFile::exists(dir.filePath("out/tqsl.exe")));
+}
+
+TEST_CASE("An imported profile cannot name another program as TQSL", "[gui]") {
+    QTemporaryDir dir;
+    for (const char* bad : {"C:/Temp/evil.exe", "C:/Temp/tqsl.bat", "//server/share/tqsl.exe", "tqsl.exe"}) {
+        QSettings from(dir.filePath("from.ini"), QSettings::IniFormat);
+        QSettings to(dir.filePath("to.ini"), QSettings::IniFormat);
+        from.setValue("lotw/tqslPath", bad);
+        CopyAllSettings(from, to);
+        CHECK_FALSE(to.contains("lotw/tqslPath"));
+    }
+    QSettings from(dir.filePath("from.ini"), QSettings::IniFormat);
+    QSettings to(dir.filePath("to.ini"), QSettings::IniFormat);
+    from.setValue("lotw/tqslPath", "C:/Program Files (x86)/TrustedQSL/tqsl.exe");
+    CopyAllSettings(from, to);
+    CHECK(to.value("lotw/tqslPath").toString() == "C:/Program Files (x86)/TrustedQSL/tqsl.exe");
+}

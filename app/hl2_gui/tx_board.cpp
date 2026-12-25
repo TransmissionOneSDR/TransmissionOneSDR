@@ -191,7 +191,7 @@ void SetTxMeterLookHandler(std::function<void()> handler) { Handler() = std::mov
 void SetTxBoardSource(std::function<TxBoardData()> source) { Source() = std::move(source); }
 
 void PaintTxBoard(QPainter& p, const QSize& size, TxMeterLook look, const TxBoardData& data) {
-    const double scale = std::min(size.width() / double(TxBoard::kDesignWidth), size.height() / double(TxBoard::kDesignHeight));
+    const double scale = std::min(size.width() / double(TxBoard::kDesignWidth), size.height() / double(TxBoard::DesignHeight(look)));
     if (!(scale > 0.0)) return;
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
@@ -217,13 +217,19 @@ TxBoard::TxBoard(QWidget* parent) : QWidget(parent) {
 
 void TxBoard::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
-    if (!_followWidth || width() * kDesignHeight / kDesignWidth == height()) return;
+    const int wanted = width() * DesignHeight(SavedTxMeterLook()) / kDesignWidth;
+    if (!_followWidth || wanted == height()) return;
     AfterResizeDrag(this, [this] {   // until then the picture is drawn evenly inside what room there is
-        setFixedHeight(width() * kDesignHeight / kDesignWidth);
+        FitHeight();
         QTimer::singleShot(0, this, [this] {
             if (QWidget* top = window()) top->resize(top->width(), top->sizeHint().height());
         });
     });
+}
+
+void TxBoard::FitHeight() {
+    setFixedHeight(width() * DesignHeight(SavedTxMeterLook()) / kDesignWidth);
+    updateGeometry();
 }
 
 void TxBoard::paintEvent(QPaintEvent*) {

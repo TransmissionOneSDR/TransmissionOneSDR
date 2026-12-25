@@ -126,9 +126,11 @@ public:
     [[nodiscard]] QWidget* BorrowSpectrumHost(QWidget* newParent);
     void ReturnSpectrumHost();
 
-    // The radio's forward power, SWR (HL2) and the amp's forward power are in a window of their own (2026-10-20, user request); the
-    // accessors above are unchanged. Shows it, raises it and remembers that it was open.
+    // The radio's forward power, SWR (HL2) and the amp's forward power are part of this window, or in one of their own while that is
+    // open. Shows their own window, raises it and remembers that it was open.
     void ShowPowerSwrWindow();
+    /// Shows or hides the amplifier's forward power and SWR meters to match the amplifier option.
+    void ApplyAmplifierOption();
     [[nodiscard]] QMainWindow* PowerSwrWindow() const { return _powerSwrWindow; }
     /// The TX bandwidth as text, shown on the Display Grid line under the spectrum.
     void SetTxWidthText(const QString& text);
@@ -159,6 +161,10 @@ public:
 
 private:
 
+    void PlacePowerMeters(bool ownWindow);   // into their own window, or back into this one
+    void RefitHeight();                      // after meters came or went
+    QWidget* _powerSlot = nullptr;           // their row here
+    QWidget* _powerHost = nullptr;           // the three meters; lives in _powerSlot or the own window
     MainWindow* _mainWindow; // not owned
     QMainWindow* _powerSwrWindow = nullptr; // child of the main window, hidden not closed
 

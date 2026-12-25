@@ -130,6 +130,11 @@ TxAudioCheckWindow::TxAudioCheckWindow(TxAudioCheckHost host, QWidget* parent) :
     Refresh();
 }
 
+void TxAudioCheckWindow::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    QTimer::singleShot(0, this, [this] { resize(width(), layout()->totalHeightForWidth(width())); });
+}
+
 void TxAudioCheckWindow::FillProfiles(QComboBox* box, const QString& none, const QString& chosen) {
     if (box->view() && box->view()->isVisible()) return;   // not while it is open
     const QStringList names = _host.profiles();
@@ -160,6 +165,8 @@ void TxAudioCheckWindow::Refresh() {
     else if (seconds > 0.0) status = QStringLiteral("%1 s recorded.").arg(seconds, 0, 'f', 1);
     else status = QStringLiteral("Nothing recorded yet.");
     _status->setText(status);
+    // A longer message, or an extra row, still gets its room.
+    if (const int needed = layout()->totalHeightForWidth(width()); isVisible() && needed > height()) resize(width(), needed);
 }
 
 void TxAudioCheckWindow::hideEvent(QHideEvent* event) {

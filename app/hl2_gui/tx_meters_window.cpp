@@ -38,6 +38,8 @@
 #include "theme.hpp"
 #include "hl2/wdsp/puresignal_control.hpp"
 #include "ps_badge.hpp"
+#include "optional_hardware.hpp"
+#include <QPointer>
 
 // Last, after every project header: windows.h before asio (via main_window.hpp) or before the std::min/max users breaks them.
 #ifdef _WIN32
@@ -50,12 +52,22 @@
 namespace hl2::gui {
 
 namespace {
-// The power and SWR meters' own window: closing hides it and remembers where it was.
+// The power and SWR meters' own window, for those who want them apart from TX Meters. Closing hides it and remembers where it was.
+// `onShown` takes the meters into it while it is up and gives them back after (not for a minimise).
 class PowerSwrPanel : public QMainWindow {
 public:
     using QMainWindow::QMainWindow;
+    std::function<void(bool)> onShown;
 
 protected:
+    void showEvent(QShowEvent* event) override {
+        if (!event->spontaneous() && onShown) onShown(true);
+        QMainWindow::showEvent(event);
+    }
+    void hideEvent(QHideEvent* event) override {
+        QMainWindow::hideEvent(event);
+        if (!event->spontaneous() && onShown) onShown(false);
+    }
     void closeEvent(QCloseEvent* event) override {
         QSettings().setValue("txPowerSwrWindow/geometry", saveGeometry());
         event->ignore();
@@ -337,17 +349,29 @@ void TxMetersWindow::BuildUi() {
     // Label "(Radio) Fwd Power", 2026-09-12 (user request) - was plain
     // "Fwd Power", ambiguous now that "Fwd Power (Amp)" sits nearby (this
     // one reads the HL2's own onboard sensor, not the external amp).
-    // The three power / SWR meters live in their own window (2026-10-20, user request: radio fwd power, SWR (HL2) and amp fwd power
-    // together on their own).
-    _powerSwrWindow = new PowerSwrPanel(_mainWindow);
+    // The three power / SWR meters are part of this window (2026-12-24, user request). They can still be given a window of their own
+    // (Settings > Display > Windows and Startup), which borrows them while it is open.
+    auto* panel = new PowerSwrPanel(_mainWindow);
+    panel->onShown = [self = QPointer<TxMetersWindow>(this)](bool shown) {
+        if (self) self->PlacePowerMeters(shown);
+    };
+    _powerSwrWindow = panel;
     _powerSwrWindow->setWindowTitle("Transmission One SDR TX Power and SWR");
     MarkAsPanel(_powerSwrWindow);
     _powerSwrWindow->setStyleSheet(PanelStyleSheet());
     auto* powerCentral = new QWidget(_powerSwrWindow);
-    auto* powerForm = new QFormLayout(powerCentral);
+    new QVBoxLayout(powerCentral);
     _powerSwrWindow->setCentralWidget(powerCentral);
     _powerSwrWindow->resize(380, 190);
-    _forwardPowerMeter = MakeWattsMeter(powerCentral, "(Radio) Fwd Power");
+    _powerSlot = new QWidget(central);
+    auto* powerSlotLayout = new QVBoxLayout(_powerSlot);
+    powerSlotLayout->setContentsMargins(0, 0, 0, 0);
+    _powerHost = new QWidget(_powerSlot);
+    powerSlotLayout->addWidget(_powerHost);
+    form->addRow(_powerSlot);
+    auto* powerForm = new QFormLayout(_powerHost);
+    powerForm->setContentsMargins(0, 0, 0, 0);
+    _forwardPowerMeter = MakeWattsMeter(_powerHost, "(Radio) Fwd Power");
     powerForm->addRow(_forwardPowerMeter);
 
     // SWR (HL2), 2026-08-31 - see Hl2NativeSwrMeter's own header remarks.
@@ -355,14 +379,14 @@ void TxMetersWindow::BuildUi() {
     // below the fwd power meter") - directly under the HL2's own Fwd
     // Power meter just above (same physical measurement point, the HL2's
     // own onboard bridge), ahead of the amp-sourced pair below.
-    _hl2NativeSwrMeter = MakeSwrMeter(powerCentral, "SWR (HL2)");
+    _hl2NativeSwrMeter = MakeSwrMeter(_powerHost, "SWR (HL2)");
     powerForm->addRow(_hl2NativeSwrMeter);
 
     // Fwd Power (Amp), 2026-09-12 (user request: "link the amplifier
     // forward power to it[s own] live meter in the tx meters placed
     // above the swr amp meter") - see AmpForwardPowerMeter's own header
     // remarks (tx_meters_window.hpp) for the real data source.
-    _ampForwardPowerMeter = MakeAmpWattsMeter(powerCentral, "Fwd Power (Amp)");
+    _ampForwardPowerMeter = MakeAmpWattsMeter(_powerHost, "Fwd Power (Amp)");
     // Same "0.0 reads as a placeholder, not a real reading" convention as
     // SwrMeter's own formatter just below - 0W is ambiguous between
     // "amp not connected" and "not transmitting right now", so this
@@ -430,7 +454,6 @@ void TxMetersWindow::BuildUi() {
 
     // Peak-hold marker on every meter here (2026-10-08, user request): holds each new peak for 1.5 s, then falls back to the live reading.
     for (auto* meter : central->findChildren<MeterWidget*>()) meter->SetPeakHoldMarker(true, 1500);
-    for (auto* meter : powerCentral->findChildren<MeterWidget*>()) meter->SetPeakHoldMarker(true, 1500);
     {
         QSettings settings;
         if (settings.contains("txPowerSwrWindow/geometry")) _powerSwrWindow->restoreGeometry(settings.value("txPowerSwrWindow/geometry").toByteArray());
@@ -488,12 +511,38 @@ private:
 };
 } // namespace
 
+void TxMetersWindow::PlacePowerMeters(bool ownWindow) {
+    if (!_powerHost || !_powerSlot || !_powerSwrWindow) return;
+    QWidget* home = ownWindow ? _powerSwrWindow->centralWidget() : _powerSlot;
+    if (_powerHost->parentWidget() != home) home->layout()->addWidget(_powerHost);
+    // Only these meters and the height: the full ApplyMeterLook would also bring up a floating TX spectrum, which must not happen
+    // when their window is closed as the program quits.
+    _powerHost->setVisible(ownWindow || SavedTxMeterLook() == TxMeterLook::Classic);
+    RefitHeight();
+}
+
+// The amplifier's two meters are there only when the amplifier was picked (installer, or Settings > Connections > Hardware).
+void TxMetersWindow::ApplyAmplifierOption() {
+    const bool amp = OptionalDeviceEnabled(OptionalDevice::Amplifier);
+    _ampForwardPowerMeter->setVisible(amp);
+    _swrMeter->setVisible(amp && SavedTxMeterLook() == TxMeterLook::Classic);
+    RefitHeight();
+}
+
+void TxMetersWindow::RefitHeight() {
+    if (!isVisible()) return;
+    QTimer::singleShot(0, this, [this] {
+        centralWidget()->layout()->activate();
+        resize(width(), sizeHint().height());
+    });
+}
+
 void TxMetersWindow::ShowPowerSwrWindow() {
     if (!_powerSwrWindow) return;
     _powerSwrWindow->show();
     _powerSwrWindow->raise();
     _powerSwrWindow->activateWindow();
-    QSettings().setValue("txPowerSwrWindow/shown", true);
+    QSettings().setValue("txPowerSwrOwnWindow/shown", true);
 }
 
 void TxMetersWindow::SetTxWidthText(const QString& text) {
@@ -635,10 +684,13 @@ void TxMetersWindow::UpdateSpectrumVisibility() {
 
 void TxMetersWindow::ApplyMeterLook() {
     const bool classic = SavedTxMeterLook() == TxMeterLook::Classic;
-    for (MeterWidget* meter : {_swrMeter, _micMeter, _alcMeter, _alcCompressionMeter, _cfcCompressionMeter, _cfcAverageMeter,
+    for (MeterWidget* meter : {_micMeter, _alcMeter, _alcCompressionMeter, _cfcCompressionMeter, _cfcAverageMeter,
                                _compressionMeter, _eqMeter, _levelerMeter, _levelerGainMeter})
         meter->setVisible(classic);
+    _powerHost->setVisible(classic || _powerHost->parentWidget() != _powerSlot);   // the board shows power and SWR itself
     _board->setVisible(!classic);
+    if (!classic) _board->FitHeight();
+    ApplyAmplifierOption();
     _board->update();
     UpdateSpectrumVisibility();   // also refits the window's height
 }

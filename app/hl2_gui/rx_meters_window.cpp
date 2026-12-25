@@ -9,6 +9,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QFormLayout>
+#include <QLineEdit>
 #include <QSettings>
 #include <QShowEvent>
 #include <QTimer>
@@ -17,6 +18,7 @@
 #include "auto_height_window.hpp"
 #include "main_window.hpp"
 #include "meter_widget.hpp"
+#include "receiver_panel.hpp"
 #include "theme.hpp"
 
 namespace hl2::gui {
@@ -70,14 +72,22 @@ void RxMetersWindow::showEvent(QShowEvent* event) {
 
 void RxMetersWindow::ApplyMeterLook() {
     const bool classic = SavedRxMeterLook() == RxMeterLook::Classic;
-    for (MeterWidget* meter : {_adcAverageMeter, _adcPeakMeter, _agcGainMeter, _agcAverageMeter, _agcPeakMeter}) meter->setVisible(classic);
+    for (MeterWidget* meter : {_signalMeter, _adcAverageMeter, _adcPeakMeter, _agcGainMeter, _agcAverageMeter, _agcPeakMeter}) meter->setVisible(classic);
     _board->setVisible(!classic);
+    if (!classic) _board->FitHeight();
     _board->update();
     if (!isVisible()) return;
     QTimer::singleShot(0, this, [this] {
         centralWidget()->layout()->activate();
         resize(width(), sizeHint().height());
     });
+}
+
+void RxMetersWindow::FollowSignal() {
+    if (!_signalMeter->isVisible()) return;
+    const bool rx2 = SavedRxMeterReceiver() == 2;
+    _signalMeter->SetLabel(rx2 ? "Signal RX2" : "Signal RX1");
+    if (const MeterWidget* source = rx2 ? _mainWindow->_sMeterBar2 : _mainWindow->_sMeterBar) _signalMeter->SetValue(source->Value());
 }
 
 void RxMetersWindow::closeEvent(QCloseEvent* event) {
@@ -104,6 +114,23 @@ void RxMetersWindow::BuildUi() {
     // SetLabel, so the second label string passed to addRow just showed
     // each name twice (once as a plain QFormLayout heading, once as the
     // MeterWidget's own painted label).
+    _signalMeter = new MeterWidget(central);
+    _signalMeter->SetLabel("Signal RX1");
+    _signalMeter->SetKind(MeterKind::Signal);
+    _signalMeter->SetRange(-133.0, -13.0);   // as the S-meter at the top of the main window
+    _signalMeter->SetValueFormatter([this](double dbm) {
+        double mhz = _mainWindow->CurrentFrequencyMhz();
+        if (SavedRxMeterReceiver() == 2 && _mainWindow->_frequencyEdit2) mhz = _mainWindow->_frequencyEdit2->text().toDouble();
+        return FormatSMeterReading(dbm, mhz >= 30.0);
+    });
+    _signalMeter->SetValue(-133.0);
+    _signalMeter->setToolTip("<qt>Signal strength in S units. Right-click the window to choose RX1 or RX2.</qt>");
+    form->addRow(_signalMeter);
+    auto* follow = new QTimer(this);
+    follow->setInterval(60);
+    connect(follow, &QTimer::timeout, this, [this] { FollowSignal(); });
+    follow->start();
+
     _adcAverageMeter = MakeAdcMeter(central, "ADC Avg");
     form->addRow(_adcAverageMeter);
 

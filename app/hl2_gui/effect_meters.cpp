@@ -126,6 +126,7 @@ void ReloadEffectMeterChoices() { Stored().loaded = false; }
 
 EffectMetersView::EffectMetersView(std::vector<EffectMeterSource> sources, bool onHud, QWidget* parent)
     : QWidget(parent), _sources(std::move(sources)), _values(_sources.size(), 0.0f), _onHud(onHud) {
+    for (std::size_t i = 0; i < _sources.size(); ++i) _values[i] = _sources[i].low;
     auto* timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, [this] { Tick(); });
     timer->start(40);
@@ -207,8 +208,9 @@ void EffectMetersView::paintEvent(QPaintEvent*) {
         if (std::find(shown.begin(), shown.end(), s.label) == shown.end()) continue;
         const float value = _values[i];
         const int whole = static_cast<int>(std::lround(value));
-        const QString text = whole == 0 && s.format.startsWith('-') ? s.format.mid(1).arg(0) : s.format.arg(whole);   // never "-0 dB"
-        readings.push_back({s.label, text, s.full > 0 ? value / s.full : 0.0f, s.colour});
+        QString text = whole == 0 && s.format.startsWith('-') ? s.format.mid(1).arg(0) : s.format.arg(whole);   // never "-0 dB"
+        if (s.low < 0 && value <= s.low) text = "-";
+        readings.push_back({s.label, text, s.full > s.low ? (value - s.low) / (s.full - s.low) : 0.0f, s.colour});
     }
     QPainter painter(this);
     if (!_onHud) {
@@ -252,8 +254,8 @@ void EffectMetersView::Tick() {
     if (!isVisible()) return;
     FitHeight();   // the style or the meters may have been changed in the window
     for (std::size_t i = 0; i < _sources.size(); ++i) {
-        const float now = _sources[i].read ? _sources[i].read() : 0.0f;
-        _values[i] = now >= _values[i] ? now : std::max(now, _values[i] - _sources[i].full / 25.0f);   // full scale falls in a second
+        const float now = _sources[i].read ? _sources[i].read() : _sources[i].low;
+        _values[i] = now >= _values[i] ? now : std::max(now, _values[i] - (_sources[i].full - _sources[i].low) / 25.0f);   // full scale falls in a second
     }
     update();
 }

@@ -34,7 +34,15 @@ public:
     static constexpr int kDesignWidth = 300;
     static constexpr int kDesignHeight = 360;
     explicit TxBoard(QWidget* parent = nullptr);
-    QSize sizeHint() const override { return {kDesignWidth, kDesignHeight}; }
+    /// Some layouts end higher up than the tallest one: each is only as tall as what it draws.
+    [[nodiscard]] static int DesignHeight(TxMeterLook look) {
+        if (look == TxMeterLook::Grouped) return 324;
+        if (look == TxMeterLook::Big) return 348;
+        return look == TxMeterLook::Dials ? 336 : kDesignHeight;
+    }
+    QSize sizeHint() const override { return {kDesignWidth, DesignHeight(SavedTxMeterLook())}; }
+    /// Sets the height from the width and the layout, for a board that follows its width.
+    void FitHeight();
     /// In a window the board's height follows its width; a HUD sets the height itself.
     void SetFollowWidth(bool on) { _followWidth = on; }
 

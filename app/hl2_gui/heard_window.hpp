@@ -80,6 +80,11 @@ public:
 
 protected:
     void showEvent(QShowEvent* event) override;
+
+public:
+    void ReloadHome();   // the home location was changed in Settings
+
+protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:

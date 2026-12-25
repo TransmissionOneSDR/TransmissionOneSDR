@@ -559,7 +559,8 @@ void TciServer::HandleInboundCommand(const TciCommand& cmd, QWebSocket* from) {
         } else if (cmd.Name == "sql_enable" && cmd.Args.size() >= 2) {
             emit squelchEnableChangeRequested(cmd.ArgBool(1));
         } else if (cmd.Name == "sql_level" && cmd.Args.size() >= 2) {
-            emit squelchLevelChangeRequested(cmd.ArgDouble(1));
+            const double level = cmd.ArgDouble(1);
+            if (std::isfinite(level)) emit squelchLevelChangeRequested(level);   // "nan" parses as a number
         } else if (cmd.Name == "rx_volume" && cmd.Args.size() >= 2) {
             // The wire shape is "rx,chan,vol" (3 args) - this app has no
             // sub-channel concept, so the value is whichever of

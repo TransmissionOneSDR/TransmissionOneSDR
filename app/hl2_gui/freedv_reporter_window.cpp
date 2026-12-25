@@ -101,6 +101,13 @@ void FreeDvReporterWindow::BuildUi() {
     _mainWindow->_freeDvAutoTuneAnyBandCheck->setToolTip("Off: auto tune stays on the band you are on. On: it may change band (check your antenna before you transmit).");
     PersistCheck(_mainWindow->_freeDvAutoTuneAnyBandCheck, "freedvreporter/autoTuneAnyBand");
     MoveToOptionsMenu(_mainWindow->_freeDvAutoTuneAnyBandCheck);
+    _mainWindow->_freeDvFollowModeCheck = new QCheckBox("Switch to the station's FreeDV version", togglesRow);
+    _mainWindow->_freeDvFollowModeCheck->setChecked(true);
+    _mainWindow->_freeDvFollowModeCheck->setToolTip("With FreeDV on, sets the FreeDV Mode (FreeDV 1600, RADE V1 or RADE V2) to the one the station uses, when auto tune follows "
+                                                    "it or you double-click it. Stations on a version this program does not have (700D, 2020) leave the Mode as it is. "
+                                                    "Not while a station is already decoding, and never while you transmit. RADE V2 is receive only.");
+    PersistCheck(_mainWindow->_freeDvFollowModeCheck, "freedvreporter/followMode");
+    MoveToOptionsMenu(_mainWindow->_freeDvFollowModeCheck);
     // "Report My Activity" is restored before "Enable", so the first connection already uses it.
     PersistCheck(_mainWindow->_freeDvReporterReportActivityCheck, "freedvreporter/reportActivity");
     connect(_mainWindow->_freeDvReporterReportActivityCheck, &QCheckBox::toggled, _mainWindow, &MainWindow::OnFreeDvReporterSettingsChanged);
@@ -214,6 +221,8 @@ void FreeDvReporterWindow::RestoreFreeDvControls() {
     connect(mw->_freeDvEnabledCheck, &QCheckBox::toggled, mw, &MainWindow::OnFreeDvEnabledToggled);
     PersistCheck(mw->_freeDvEnabledCheck, "freedv/enabled");
     PersistCheck(mw->_freeDvAutoEnableCheck, "freedv/autoEnable");
+    // This also fires when the saved Mode is restored just below, and that is wanted: "Enable FreeDV" is restored first, while the box still shows its
+    // default, so this is what gives a restored mode its own filter width. SwitchFreeDvMode does nothing then, as the radio is not connected yet.
     connect(mw->_freeDvModeCombo, &QComboBox::currentIndexChanged, mw, [mw] {   // the receive filter follows the mode
         if (mw->_freeDvEnabled.load()) mw->SetDigitalRxSetup(MainWindow::kDigitalRxOwnerFreeDv, true, FreeDvFilterWidthHz(mw->_freeDvModeCombo->currentData().toInt()));
         mw->SwitchFreeDvMode();

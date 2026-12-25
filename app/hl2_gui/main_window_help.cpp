@@ -43,7 +43,7 @@
 #include "whats_new.hpp"
 
 #ifndef HL2_APP_VERSION
-#define HL2_APP_VERSION "0.1.0"
+#define HL2_APP_VERSION "0.2.0"
 #endif
 
 namespace hl2::gui {

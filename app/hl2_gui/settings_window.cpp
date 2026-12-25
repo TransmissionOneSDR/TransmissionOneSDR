@@ -5,8 +5,12 @@
 #include "ps_window.hpp"
 #include "ps_graphs.hpp"
 #include "look_presets.hpp"
+#include "heard_window.hpp"
+#include "rotator_dial_widget.hpp"
 #include <tuple>
 #include <QScreen>
+#include <QApplication>
+#include <QSignalBlocker>
 #include <QMenu>
 #include <QAction>
 #include "video_background.hpp"
@@ -73,6 +77,7 @@
 #include <QRadioButton>
 #include <QPlainTextEdit>
 #include <QScrollArea>
+#include "whole_text.hpp"
 #include <QTimer>
 #include "gpu_detection.hpp"
 #include "render_benchmark.hpp"
@@ -316,6 +321,31 @@ private:
 
 // The thin border used on the equaliser and Voice Keyer boxes (no heading gap, little padding).
 constexpr const char* kThinGroupBoxStyle = "QGroupBox { margin-top: 0px; padding: 3px; }";
+
+// A COM port box lists what is plugged in now, not only what was there when the program started. What the box holds is kept.
+class PortListRefresher : public QObject {
+public:
+    explicit PortListRefresher(QComboBox* combo) : QObject(combo), _combo(combo) {}
+    bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() != QEvent::MouseButtonPress) return false;
+        const QString kept = _combo->currentText();
+        const QSignalBlocker quiet(_combo);
+        _combo->clear();
+        for (const auto& info : QSerialPortInfo::availablePorts()) _combo->addItem(info.portName());
+        _combo->setCurrentText(kept);
+        return false;
+    }
+private:
+    QComboBox* _combo;
+};
+
+// A rotator dial or Where I'm Heard map already on screen moves to the new home location.
+void ShowNewHome() {
+    for (QWidget* widget : QApplication::allWidgets()) {
+        if (auto* dial = dynamic_cast<RotatorDialWidget*>(widget)) dial->ReloadHome();
+        else if (auto* heard = dynamic_cast<HeardWindow*>(widget)) heard->ReloadHome();
+    }
+}
 
 // Remembers where a floating window was: saved when it is closed or hidden (also what happens to it when the program quits),
 // restored when it is built, so a window opened from Windows and Startup comes back where the user left it.
@@ -2626,8 +2656,8 @@ void SettingsWindow::BuildGuiTab(QTabWidget* tabs) {
     styleCombo->setCurrentIndex(std::max(0, styleCombo->findData(CurrentInterfaceStyle())));
     styleCombo->setToolTip("<qt>The shape and shading of buttons, boxes and sliders everywhere. Flat: plain. Soft depth: raised, gently "
                            "shaded. Hardware rack: like a radio's front panel. Outline light: see-through rounded buttons. Taskbar: flat and compact, "
-                           "like the Windows 11 taskbar, in the greys of its dark theme, with a line under what is on. Taskbar is the one used unless "
-                           "you choose another, and HUDs stay Flat under it. Each uses your accent colour.</qt>");
+                           "like the Windows 11 taskbar, in the greys of its dark theme, with a line under what is on. Flat is the one used unless "
+                           "you choose another. HUDs stay Flat under Taskbar. Each uses your accent colour.</qt>");
     connect(styleCombo, &QComboBox::currentIndexChanged, _mainWindow, [this, styleCombo](int) {
         QSettings().setValue("gui/interfaceStyle", styleCombo->currentData().toString());
         _mainWindow->OnAccentColorChanged();   // rebuilds every window's style sheet
@@ -2853,7 +2883,7 @@ void SettingsWindow::BuildGuiTab(QTabWidget* tabs) {
     // The group's own title carries the caption, so its top edge lines up with the Accent Color row.
     auto* windowsGroup = new QGroupBox("Windows auto-open on launch", guiTab);
     auto* windowsLayout = new QGridLayout(windowsGroup);
-    windowsLayout->setVerticalSpacing(36); // roomier rows (user, 2026-10-15, doubled later the same day)
+    windowsLayout->setVerticalSpacing(10); // closer rows (user, 2026-12-24; they were 36)
 
     // Real floating windows in this app (from MainWindow::BuildUi) - all
     // default to false since 2026-10-12 (they're constructed before SettingsWindow, so they
@@ -3261,7 +3291,7 @@ void SettingsWindow::BuildGuiTab(QTabWidget* tabs) {
     {
         auto* stackHint = new QLabel("These windows can appear in front when they are needed and hide when they are not, without taking the keyboard focus "
                                      "(so a PTT key you are holding keeps working). Off by default.", stackGroup);
-        stackHint->setWordWrap(true);
+        WholeText::Keep(stackHint);
         stackGroupLayout->addWidget(stackHint);
     }
     {
@@ -5068,7 +5098,7 @@ void SettingsWindow::BuildGuiTab(QTabWidget* tabs) {
         topCheck->setChecked(true);
         auto* lockCheck = new QCheckBox("Lock in place (click-through)", logoGroup);
         auto* hintLabel = new QLabel("Drag the logo to move it. Ctrl+wheel over it resizes; right-click it for options.", logoGroup);
-        hintLabel->setWordWrap(true);   // was cut off at the box edge ("...right-")
+        WholeText::Keep(hintLabel);   // wraps in the narrow box, and keeps every line
 
         auto* sizeRow = new QWidget(logoGroup);
         auto* sizeRowLayout = new QHBoxLayout(sizeRow);
@@ -5221,6 +5251,7 @@ void SettingsWindow::BuildGuiTab(QTabWidget* tabs) {
             s.setValue("stats/homeLat", latSpin->value());
             s.setValue("stats/homeLon", lonSpin->value());
             s.setValue("stats/homeLocator", locatorEdit->text().trimmed().toUpper());
+            ShowNewHome();
             homeStatus->setText(QString("Saved: %1, %2").arg(latSpin->value(), 0, 'f', 5).arg(lonSpin->value(), 0, 'f', 5));
         });
         connect(clearButton, &QPushButton::clicked, homeGroup, [locatorEdit, latSpin, lonSpin, homeStatus] {
@@ -5228,6 +5259,7 @@ void SettingsWindow::BuildGuiTab(QTabWidget* tabs) {
             s.remove("stats/homeLat");
             s.remove("stats/homeLon");
             s.remove("stats/homeLocator");
+            ShowNewHome();
             locatorEdit->clear();
             latSpin->setValue(0.0);
             lonSpin->setValue(0.0);
@@ -7745,6 +7777,7 @@ void SettingsWindow::BuildExternalDevicesTab(QTabWidget* tabs) {
     ampSetupForm->addRow(ampIntro);
     _mainWindow->_amplifierPortCombo = new QComboBox(ampGroup);
     for (const auto& info : QSerialPortInfo::availablePorts()) _mainWindow->_amplifierPortCombo->addItem(info.portName());
+    _mainWindow->_amplifierPortCombo->installEventFilter(new PortListRefresher(_mainWindow->_amplifierPortCombo));
     _mainWindow->_amplifierPortCombo->setEditable(true); // real COM port may not be plugged in yet - allow typing one
     ampSetupForm->addRow("Port:", _mainWindow->_amplifierPortCombo);
     _mainWindow->_amplifierBaudCombo = new QComboBox(ampGroup);
@@ -7802,6 +7835,7 @@ void SettingsWindow::BuildExternalDevicesTab(QTabWidget* tabs) {
     rotatorSetupForm->addRow(rotatorIntro);
     _mainWindow->_rotatorPortCombo = new QComboBox(rotatorGroup);
     for (const auto& info : QSerialPortInfo::availablePorts()) _mainWindow->_rotatorPortCombo->addItem(info.portName());
+    _mainWindow->_rotatorPortCombo->installEventFilter(new PortListRefresher(_mainWindow->_rotatorPortCombo));
     _mainWindow->_rotatorPortCombo->setEditable(true); // real COM port may not be plugged in yet - allow typing one
     rotatorSetupForm->addRow("Port:", _mainWindow->_rotatorPortCombo);
     _mainWindow->_rotatorBaudCombo = new QComboBox(rotatorGroup);
@@ -7894,26 +7928,27 @@ void SettingsWindow::BuildExternalDevicesTab(QTabWidget* tabs) {
         using hl2::gui::OptionalDevice;
         auto* hardwareBox = new QGroupBox("Optional hardware - tick the accessories you have", devicesTab);
         auto* hardwareLayout = new QHBoxLayout(hardwareBox);
-        struct Entry { OptionalDevice device; const char* label; QGroupBox* group; QCheckBox* showCheck; };
+        struct Entry { OptionalDevice device; QGroupBox* group; QCheckBox* showCheck; };
         const Entry entries[] = {
-            {OptionalDevice::AntennaSwitch, "Antenna switch", antennaGroup, antennaShowPanelCheck},
-            {OptionalDevice::Amplifier, "Amplifier", ampGroup, ampShowPanelCheck},
-            {OptionalDevice::AntennaTuner, "Antenna tuner (ATR-1000)", atr1000Group, atr1000ShowPanelCheck},
-            {OptionalDevice::Rotator, "Rotator", rotatorGroup, rotatorShowPanelCheck},
+            {OptionalDevice::AntennaSwitch, antennaGroup, antennaShowPanelCheck},
+            {OptionalDevice::Amplifier, ampGroup, ampShowPanelCheck},
+            {OptionalDevice::AntennaTuner, atr1000Group, atr1000ShowPanelCheck},
+            {OptionalDevice::Rotator, rotatorGroup, rotatorShowPanelCheck},
         };
         for (const Entry& e : entries) {
-            auto* check = new QCheckBox(e.label, hardwareBox);
+            const auto addon = std::find_if(_mainWindow->_accessories.begin(), _mainWindow->_accessories.end(),
+                                            [&e](const auto& a) { return a.device == e.device; });
+            if (addon == _mainWindow->_accessories.end()) continue;
+            auto* check = new QCheckBox(addon->label, hardwareBox);
             check->setChecked(hl2::gui::OptionalDeviceEnabled(e.device));
             e.group->setVisible(check->isChecked());
-            connect(check, &QCheckBox::toggled, _mainWindow, [mw = _mainWindow, e](bool on) {
+            connect(check, &QCheckBox::toggled, _mainWindow, [mw = _mainWindow, e, disconnect = addon->disconnect](bool on) {
                 hl2::gui::SetOptionalDeviceEnabled(e.device, on);
                 e.group->setVisible(on);
                 if (!on) {
                     // Switch it off properly: hide its panel and drop any connection it had.
                     e.showCheck->setChecked(false);
-                    if (e.device == OptionalDevice::AntennaSwitch && mw->_antennaSwitch && mw->_antennaSwitch->IsConnected()) mw->_antennaSwitch->Disconnect();
-                    if (e.device == OptionalDevice::Amplifier && mw->_amplifier && mw->_amplifier->IsConnected()) mw->_amplifier->Disconnect();
-                    if (e.device == OptionalDevice::Rotator && mw->_rotator && mw->_rotator->IsConnected()) mw->_rotator->Disconnect();
+                    disconnect();
                 }
                 mw->ApplyOptionalHardwareVisibility();
             });
@@ -9374,7 +9409,7 @@ QGroupBox* SettingsWindow::BuildVirtualAudioCablesGroup(QWidget* parent) {
         "Duplicates RX audio to a second output device and mixes in TX audio from a second input device - "
         "for feeding digital-mode software (WSJT-X etc.) without repatching cables. Applies the next time you Connect. "
         "PTT is NOT auto-triggered by VAC audio - key up normally.");
-    vacHint->setWordWrap(true);
+    WholeText::Keep(vacHint);
     vacForm->addRow(vacHint);
     _mainWindow->PopulateVacDeviceCombos();
     connect(_mainWindow->_vacOutputCombo, &QComboBox::currentIndexChanged, _mainWindow, [mw = _mainWindow](int) {
@@ -9457,10 +9492,10 @@ QGroupBox* SettingsWindow::BuildVirtualAudioCablesGroup(QWidget* parent) {
     vac2IqLayout->addWidget(_mainWindow->_vac2UseRx2Check);
     vac2Form->addRow("Direct I/Q:", vac2IqRow);
     auto* vac2Hint = new QLabel(
-        "A second, independent VAC path. A known-good reference implementation links this to Split (\"Use VAC2 on Split\") - "
+        "A second, independent VAC path. Split is linked to it: "
         "engaging Split auto-enables VAC2 here too, if a real device is picked for both directions. "
         "Applies the next time you Connect.");
-    vac2Hint->setWordWrap(true);
+    WholeText::Keep(vac2Hint);
     vac2Form->addRow(vac2Hint);
     _mainWindow->PopulateVac2DeviceCombos();
     connect(_mainWindow->_vac2OutputCombo, &QComboBox::currentIndexChanged, _mainWindow, [mw = _mainWindow](int) {
@@ -9581,6 +9616,7 @@ void SettingsWindow::BuildFt8Tab(QTabWidget* tabs) {
     ft8Form->addRow("Compose:", macroRow);
 
     _mainWindow->_ft8ComposedPreview = new QLabel("(nothing composed yet)", ft8Tab);
+    WholeText::Keep(_mainWindow->_ft8ComposedPreview);
     ft8Form->addRow("Message:", _mainWindow->_ft8ComposedPreview);
 
     _mainWindow->_ft8ExportButton = new QPushButton("Export preview WAV...", ft8Tab);
@@ -9800,6 +9836,7 @@ void SettingsWindow::BuildFt4Tab(QTabWidget* tabs) {
     ft4Form->addRow("Compose:", macroRow);
 
     _mainWindow->_ft4ComposedPreview = new QLabel("(nothing composed yet)", ft4Tab);
+    WholeText::Keep(_mainWindow->_ft4ComposedPreview);
     ft4Form->addRow("Message:", _mainWindow->_ft4ComposedPreview);
 
     _mainWindow->_ft4ExportButton = new QPushButton("Export preview WAV...", ft4Tab);
@@ -10721,6 +10758,7 @@ void SettingsWindow::BuildWsprTab(QTabWidget* tabs) {
     connect(_mainWindow->_wsprPowerCombo, &QComboBox::currentIndexChanged, _mainWindow, &MainWindow::OnWsprFieldsChanged);
 
     _mainWindow->_wsprComposedPreview = new QLabel("(nothing composed yet)", wsprTab);
+    WholeText::Keep(_mainWindow->_wsprComposedPreview);
     wsprForm->addRow("Message:", _mainWindow->_wsprComposedPreview);
 
     _mainWindow->_wsprExportButton = new QPushButton("Export preview WAV...", wsprTab);
@@ -11176,7 +11214,21 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
             txLimitSpin->setEnabled(type == 1 || type == 3);
         };
         enableForType();
-        connect(typeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), typeCombo, [typeCombo, enableForType](int) {
+        typeCombo->setToolTip("The kind of radio to use. Picking another one while connected disconnects and connects to it. "
+                              "It cannot be changed while transmitting.");
+        // A short wait first, so stepping through the list with the arrow keys or mouse wheel reconnects once, not at every step.
+        auto* reconnectTimer = new QTimer(typeCombo);
+        reconnectTimer->setSingleShot(true);
+        reconnectTimer->setInterval(800);
+        connect(reconnectTimer, &QTimer::timeout, typeCombo, [this] { _mainWindow->ReconnectAfterRadioChange(); });
+        connect(typeCombo, &QComboBox::activated, reconnectTimer, qOverload<>(&QTimer::start));
+        connect(typeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), typeCombo, [this, typeCombo, enableForType](int) {
+            if (_mainWindow->AnyTransmitActive()) {   // keep the radio that is on the air
+                const QSignalBlocker block(typeCombo);
+                typeCombo->setCurrentIndex(std::max(0, typeCombo->findData(QSettings().value("radio/type", 0).toInt())));
+                _mainWindow->_statusLabel->setText("Stop transmitting before changing the radio type");
+                return;
+            }
             QSettings().setValue("radio/type", typeCombo->currentData().toInt());
             enableForType();
         });
@@ -11541,8 +11593,11 @@ QWidget* SettingsWindow::BuildOcBandGrid(
     // arrays/settings keys.
     auto* gridWidget = new QWidget(parent);
     auto* grid = new QGridLayout(gridWidget);
-    grid->setHorizontalSpacing(4);
-    grid->addWidget(new QLabel("Band"), 0, 0, 2, 1, Qt::AlignBottom);
+    grid->setHorizontalSpacing(2);
+    // The band names keep their own width: the two rows of pins used to squeeze them until "160m" lost its last letter.
+    auto* bandHeader = new QLabel("Band", gridWidget);
+    bandHeader->setMinimumWidth(52);   // "11m CB", the widest
+    grid->addWidget(bandHeader, 0, 0, 2, 1, Qt::AlignBottom);
     auto* rxHeader = new QLabel("J6 Receive Pins", gridWidget);
     grid->addWidget(rxHeader, 0, 1, 1, kOcPinCount, Qt::AlignHCenter);
     auto* txHeader = new QLabel("J6 Transmit Pins", gridWidget);
@@ -11607,7 +11662,9 @@ QWidget* SettingsWindow::BuildOcBandGrid(
 
     for (size_t b = 0; b < bands.size(); b++) {
         const int row = 2 + static_cast<int>(b);
-        grid->addWidget(new QLabel(bands[b].Name, gridWidget), row, 0);
+        auto* bandName = new QLabel(bands[b].Name, gridWidget);
+        bandName->setMinimumWidth(52);   // "11m CB", the widest
+        grid->addWidget(bandName, row, 0);
         for (int pin = 0; pin < kOcPinCount; pin++) {
             auto* rxCheck = makeMaskCheckbox(
                 gridWidget, rxMasks, b, pin, QString("%1/rx/%2/%3").arg(settingsPrefix).arg(b).arg(pin), /*isTxPin=*/false);

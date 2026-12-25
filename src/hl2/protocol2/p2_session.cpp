@@ -9,6 +9,8 @@
 #include <mstcpip.h>
 #endif
 
+#include "hl2/audio/pro_audio_thread.hpp"
+
 namespace hl2::protocol2 {
 
 namespace {
@@ -259,6 +261,7 @@ void Session::KeepAliveLoop() {
 }
 
 void Session::ReceiveLoop() {
+    const hl2::audio::ProAudioThread scheduler(L"Audio");   // see RadioSession's own io thread (performance audit finding 4, 2026-12-21)
     std::array<uint8_t, 2048> buffer{};
     std::map<int, uint32_t> lastSequence;   // by DDC
     asio::ip::udp::endpoint sender;

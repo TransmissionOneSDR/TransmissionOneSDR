@@ -98,15 +98,14 @@ TEST_CASE("a click on the mic meter clears the glow, and a meter with no limits 
     CHECK(meter->CurrentOver() == MeterWidget::OverLevel::None);
 }
 
-// ---- Meter styles added 2026-11-22: arc gauges and the vintage CB meter in four lamp colours; the text size scale of the style sheet ----
+// ---- Meter styles added 2026-11-22: arc gauges; the text size scale of the style sheet ----
 #include "theme.hpp"
 
-TEST_CASE("meter styles: arc and vintage CB styles are listed, draw, and move with the value", "[meter]") {
+TEST_CASE("meter styles: arc styles are listed, draw, and move with the value", "[meter]") {
     EnsureApp();
     const QStringList styles = MeterWidget::AvailableStyles();
-    for (const char* name : {"Arc", "Arc (Peak Hold)", "Vintage CB (Cream)", "Vintage CB (Amber)", "Vintage CB (Green)", "Vintage CB (Blue)", "Needle Dial A (Dark)", "Needle Dial B (Vintage)"}) CHECK(styles.contains(name));
-    for (const QString& style : {QString("Arc"), QString("Arc (Peak Hold)"), QString("Vintage CB (Cream)"), QString("Vintage CB (Amber)"), QString("Vintage CB (Green)"), QString("Vintage CB (Blue)"),
-                                 QString("Vintage CB (Cream, Peak Hold)"), QString("Needle Dial A (Dark)"), QString("Needle Dial B (Vintage)")}) {
+    for (const char* name : {"Arc", "Arc (Peak Hold)"}) CHECK(styles.contains(name));
+    for (const QString& style : {QString("Arc"), QString("Arc (Peak Hold)")}) {
         INFO(style.toStdString());
         MeterWidget meter;
         meter.SetLabel("S");
@@ -124,12 +123,7 @@ TEST_CASE("meter styles: arc and vintage CB styles are listed, draw, and move wi
         CHECK_FALSE(low.isNull());
         CHECK(low != high);   // the needle or the arc moved
     }
-    // the vintage lamp colours differ from one another
-    MeterWidget cream, amber;
-    for (MeterWidget* m : {&cream, &amber}) { m->SetRange(0, 1); m->resize(300, 56); m->SetValue(0.5); }
-    cream.SetStyleOverride("Vintage CB (Cream)");
-    amber.SetStyleOverride("Vintage CB (Amber)");
-    CHECK(cream.grab().toImage() != amber.grab().toImage());
+    for (const QString& name : styles) CHECK_FALSE((name.contains("Vintage") || name.startsWith("Needle Dial")));
 }
 
 TEST_CASE("text size: font sizes of a style sheet are scaled by the chosen percentage", "[theme]") {
@@ -178,27 +172,5 @@ TEST_CASE("each interface style changes the window colour without repainting men
         CHECK(sheet.count(QStringLiteral("\nQWidget {")) == 0);
         const QString seeThrough = hl2::gui::AddPanelGradient(sheet, "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #000000, stop:1 #111111)", "QDialog");
         CHECK(seeThrough.startsWith("QWidget { background: transparent;"));
-    }
-}
-
-// 2026-12-21: the two needle dials, as an S meter (S scale and the inner dBm scale), at a small and a tall size; the needle and the held peak move.
-TEST_CASE("meter styles: the needle dials draw an S meter and move with the value", "[meter]") {
-    EnsureApp();
-    for (const QString& style : {QString("Needle Dial A (Dark)"), QString("Needle Dial B (Vintage)")}) {
-        for (const QSize size : {QSize(220, 54), QSize(300, 140)}) {
-            INFO(style.toStdString() << " " << size.width() << "x" << size.height());
-            MeterWidget meter;
-            meter.SetKind(hl2::gui::MeterKind::Signal);
-            meter.SetLabel("S");
-            meter.SetRange(-127.0, -33.0);
-            meter.SetStyleOverride(style);
-            meter.resize(size);
-            meter.SetValue(-110.0);
-            const QImage low = meter.grab().toImage();
-            meter.SetValue(-85.0);
-            const QImage mid = meter.grab().toImage();
-            CHECK_FALSE(low.isNull());
-            CHECK(low != mid);
-        }
     }
 }

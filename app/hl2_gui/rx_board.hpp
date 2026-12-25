@@ -40,7 +40,13 @@ public:
     static constexpr int kSampleMs = 100;
     static constexpr int kSamples = 30000 / kSampleMs;
     explicit RxBoard(QWidget* parent = nullptr);
-    QSize sizeHint() const override { return {kDesignWidth, kDesignHeight}; }
+    /// Some layouts end higher up than the tallest one: each is only as tall as what it draws.
+    [[nodiscard]] static int DesignHeight(RxMeterLook look) {
+        return look == RxMeterLook::Grouped ? 260 : kDesignHeight;
+    }
+    QSize sizeHint() const override { return {kDesignWidth, DesignHeight(SavedRxMeterLook())}; }
+    /// Sets the height from the width and the layout, for a board that follows its width.
+    void FitHeight();
     void SetFollowWidth(bool on) { _followWidth = on; }
 
 protected:

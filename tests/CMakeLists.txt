@@ -31,6 +31,7 @@ add_executable(hl2_tests
     protocol/metis_discovery_tests.cpp
     flex/flex_protocol_tests.cpp
     audio/rx_denoiser_tests.cpp
+    audio/pro_audio_thread_tests.cpp
     protocol/radio_model_tests.cpp
     # TRX Duo (2nd radio, 2026-09-08) - p2_discovery.hpp/.cpp's own real,
     # confirmed Protocol 2 discovery wire format (see docs/trx_duo/
@@ -178,6 +179,7 @@ add_executable(hl2_tests
     ../app/hl2_gui/log_upload.cpp
     gui/freedv_auto_tune_tests.cpp
     gui/freedv_sort_tests.cpp
+    gui/freedv_mode_follow_tests.cpp
     gui/table_data_tests.cpp
     gui/dithered_gradient_tests.cpp
     gui/digital_filter_width_tests.cpp
@@ -450,17 +452,21 @@ add_executable(hl2_widget_tests
     ../app/hl2_gui/rotator_dial_widget.cpp
     ../app/hl2_gui/radio_constants.cpp
     widgets/place_lookup_tests.cpp
+    widgets/swr_mode_strip_tests.cpp
     ../app/hl2_gui/place_lookup.cpp
     ../app/hl2_gui/caption_hud_window.cpp
     ../app/hl2_gui/heard_window.cpp
     ../app/hl2_gui/tuning_dial_window.cpp
     widgets/world_clock_tests.cpp
+    widgets/front_guard_tests.cpp
+    widgets/whole_text_tests.cpp
     widgets/monitor_spot_colour_tests.cpp
     widgets/slice_mute_tests.cpp
     widgets/cross_needle_meter_tests.cpp
     ../app/hl2_gui/cross_needle_meter.cpp
     ../app/hl2_gui/system_monitor_window.cpp
     ../app/hl2_gui/world_clock.cpp
+    ../app/hl2_gui/front_guard.cpp
     widgets/trace_smoothing_tests.cpp
     widgets/mirror_check_tests.cpp
     widgets/dfn_notice_tests.cpp

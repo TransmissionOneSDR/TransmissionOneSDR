@@ -5,6 +5,7 @@
 #include <vector>
 
 class QContextMenuEvent;
+class QPainter;
 
 namespace hl2::gui {
 
@@ -39,9 +40,12 @@ public:
     /// 0 classic line graph, 1 colour strip, 2 bars (swr_looks.hpp). The classic graph keeps hover and pinned readings.
     void SetLook(int look);
     [[nodiscard]] int Look() const { return _look; }
+    /// The band plan (CW, data, SSB, FM) and the FT8, FT4 and WSPR frequencies drawn in a strip under the graph; one choice for every chart (right-click menu).
+    [[nodiscard]] static bool BandStripOn();
+    static void SetBandStripOn(bool on);
     void AddLookMenu(class QMenu& menu);
 
-    QSize minimumSizeHint() const override { return {400, 200}; }
+    QSize minimumSizeHint() const override { return {160, 150}; }   // narrow enough to fit any strip or HUD: the chart shrinks with its space, nothing scrolls sideways
     QSize sizeHint() const override { return {700, 320}; }
 
 signals:
@@ -54,6 +58,8 @@ private:
     void mousePressEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
+    [[nodiscard]] int StripHeight() const;
+    void PaintStrip(QPainter& painter, int top, double left, double right) const;
 
     int _look = 0;
     bool _rightUnpinned = false;

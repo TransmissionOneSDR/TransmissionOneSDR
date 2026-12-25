@@ -22,8 +22,14 @@ void SaveSwrLook(int look);
 /// The "Chart look" submenu; `changed` runs after a choice has been saved.
 void AddSwrLookMenu(QMenu& menu, int current, const std::function<void(int)>& chosen);
 
-/// Draws the chosen look into `area`. `points` are (MHz, SWR) in any order.
+/// Room a chart asks the colour strip look to leave right under its frequency labels, and what draws there (`drawBelowAxis` gets the top y).
+struct SwrLookExtras {
+    double reservedBelowAxis = 0.0;
+    std::function<void(double y)> drawBelowAxis;
+};
+
+/// Draws the chosen look into `area`. `points` are (MHz, SWR) in any order. `extras` only matters to the colour strip look.
 void PaintSwrLook(QPainter& p, const QRectF& area, int look, std::vector<std::pair<double, double>> points, double startMhz, double stopMhz,
-                  const QString& emptyText);
+                  const QString& emptyText, const SwrLookExtras& extras = {});
 
 } // namespace hl2::gui

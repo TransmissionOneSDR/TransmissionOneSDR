@@ -211,7 +211,16 @@ Last& TheLast() {
     static Last last;
     return last;
 }
+qint64 flashedAt = 0;
 }  // namespace
+
+void FlashLastContact() { flashedAt = QDateTime::currentMSecsSinceEpoch(); }
+
+double ContactFlash(qint64 nowMs) {
+    const qint64 age = nowMs - flashedAt;
+    if (flashedAt == 0 || age >= kContactFlashMs) return 0.0;
+    return 1.0 - static_cast<double>(std::max<qint64>(age, 0) % kContactPulseMs) / kContactPulseMs;
+}
 
 void SetLastContact(const QString& call, const QString& band, const QString& grid) { TheLast() = {call, band, grid}; }
 

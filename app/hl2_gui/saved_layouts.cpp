@@ -9,6 +9,7 @@ namespace {
 constexpr const char* kStore = "savedLayouts";
 constexpr const char* kSaveRequest = "layoutRequest/saveAs";
 constexpr const char* kApplyRequest = "layoutRequest/apply";
+constexpr const char* kImported = "layoutRequest/imported";
 
 QString StoreKey(const QString& name) { return QLatin1String(kStore) + QLatin1Char('/') + name; }
 } // namespace
@@ -48,7 +49,18 @@ void RequestSaveLayout(QSettings& settings, const QString& name) { settings.setV
 
 void RequestApplyLayout(QSettings& settings, const QString& name) { settings.setValue(kApplyRequest, CleanLayoutName(name)); }
 
+void RequestImportedLayout(QSettings& from, QSettings& settings) {
+    QVariantMap values;
+    for (const QString& key : from.allKeys()) {
+        if (IsSavedLayoutKey(key) || key.compare(QLatin1String("radio/lastFrequencyMhz"), Qt::CaseInsensitive) == 0) values.insert(key, from.value(key));
+    }
+    settings.setValue(kImported, values);
+}
+
 void RunLayoutRequest(QSettings& settings) {
+    const QVariantMap imported = settings.value(kImported).toMap();
+    settings.remove(kImported);
+    for (auto it = imported.cbegin(); it != imported.cend(); ++it) settings.setValue(it.key(), it.value());
     const QString saveAs = settings.value(kSaveRequest).toString();
     const QString apply = settings.value(kApplyRequest).toString();
     settings.remove(kSaveRequest);

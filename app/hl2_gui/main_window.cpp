@@ -137,6 +137,7 @@
 #include "beacon_window.hpp"
 #include "custom_meters_window.hpp"
 #include "hl2/hardware/station_step.hpp"
+#include "hl2/audio/pro_audio_thread.hpp"
 #include "hl2/audio/rx_eq_analysis.hpp"
 #include "antenna_switch_window.hpp"
 #include "atr1000_window.hpp"
@@ -314,8 +315,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     _vfoFavorites = VfoFavorites::Load();
     _quickSwrMode = std::clamp(QSettings().value("quickSwr/mode", 0).toInt(), 0, 2);
     hl2::gui::SetQuickSwrSource([this] { return _quickSwrState; });
+    hl2::gui::SetCrossNeedleSource([this] { return CrossNeedleNow(); });   // the window and the HUD both read it; set here, once
     hl2::gui::QuickSwrModeChanger() = [this](int mode) { SetQuickSwrMode(mode); };
 
+    BuildAccessoryAddons();
     _antennaSwitch = std::make_unique<hl2::hardware::AntennaSwitchController>(this);
     _antennaSwitch->SetChangeBlocker([this] { return AnyTransmitActive(); });   // never switch antennas under transmit power
     auto* antennaLockTimer = new QTimer(this);   // its own timer: it must also release the buttons after the radio disconnects
@@ -836,7 +839,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     // hidden via OnRx2EnabledToggled) correctly persists shown=false here.
     settings.setValue("rx2Window/shown", _rx2Window && _rx2Window->isVisible());
     settings.setValue("txMetersWindow/shown", _txMetersWindow && _txMetersWindow->isVisible());
-    settings.setValue("txPowerSwrWindow/shown", _txMetersWindow && _txMetersWindow->PowerSwrWindow() && _txMetersWindow->PowerSwrWindow()->isVisible());
+    settings.setValue("txPowerSwrOwnWindow/shown", _txMetersWindow && _txMetersWindow->PowerSwrWindow() && _txMetersWindow->PowerSwrWindow()->isVisible());
     settings.setValue("rxMetersWindow/shown", _rxMetersWindow && _rxMetersWindow->isVisible());
     settings.setValue("settingsWindow/shown", _settingsWindow && _settingsWindow->isVisible());
     settings.setValue("vfoFavoritesWindow/shown", _vfoFavoritesWindow && _vfoFavoritesWindow->isVisible());
@@ -1594,7 +1597,7 @@ void MainWindow::AddFreeDvHudMenu(QMenu& menu) {
     if (!_freeDvEnabledCheck) return;
     menu.setToolTipsVisible(true);
     // The Reporter window's own two auto tune ticks, worked as a click.
-    for (QCheckBox* box : {_freeDvAutoTuneCheck, _freeDvAutoTuneAnyBandCheck}) {
+    for (QCheckBox* box : {_freeDvAutoTuneCheck, _freeDvAutoTuneAnyBandCheck, _freeDvFollowModeCheck}) {
         if (!box) continue;
         QAction* tick = menu.addAction(box->text());
         tick->setCheckable(true);
@@ -4235,7 +4238,7 @@ void MainWindow::RestoreWindowLayout() {
     ShowRx1Window();
     // RX2 never opens at launch (2026-10-26, user: it opens only when its tab/button is clicked), whatever was saved when the program was closed.
     if (settings.value("txMetersWindow/shown", false).toBool()) ShowTxMetersWindow();
-    if (settings.value("txPowerSwrWindow/shown", false).toBool()) ShowTxPowerSwrWindow();
+    if (settings.value("txPowerSwrOwnWindow/shown", false).toBool()) ShowTxPowerSwrWindow();
     if (settings.value("rxMetersWindow/shown", false).toBool()) ShowRxMetersWindow();
     if (settings.value("settingsWindow/shown", false).toBool()) ShowSettingsWindow();
     if (settings.value("vfoFavoritesWindow/shown", false).toBool()) ShowVfoFavoritesWindow();
@@ -4346,19 +4349,10 @@ void MainWindow::AutoConnectHardware() {
     // For testing the radio connection alone (2026-12-01, e.g. against a stand-in ANAN): leaves the station hardware and MIDI untouched.
     if (qEnvironmentVariableIsSet("HL2_RADIO_ONLY_AUTOCONNECT")) return;
 
-    // Antenna Switch - only if a real saved IP exists (BuildAntennaSwitchTab
-    // has already populated _antennaSwitchIpEdit from QSettings by the
-    // time this runs, since SettingsWindow is built inside BuildUi(),
-    // before RestoreWindowLayout/AutoConnectHardware are called from the
-    // constructor). Reuses the exact same click handler a real Connect
-    // button press uses - no separate connect-logic path to keep in sync.
-    if (!_antennaSwitchIpEdit->text().trimmed().isEmpty() && hl2::gui::OptionalDeviceEnabled(hl2::gui::OptionalDevice::AntennaSwitch)) {
-        OnAntennaSwitchConnectClicked();
-    }
-
-    // Amplifier - same reasoning, gated on a saved port existing.
-    if (!_amplifierPortCombo->currentText().trimmed().isEmpty() && hl2::gui::OptionalDeviceEnabled(hl2::gui::OptionalDevice::Amplifier)) {
-        OnAmplifierConnectClicked();
+    // Accessories: each one that is wanted and has a saved address or port connects, as if its Connect button were pressed.
+    // Runs after SettingsWindow has filled those boxes from the saved settings.
+    for (const auto& addon : _accessories) {
+        if (addon.connectSaved && hl2::gui::OptionalDeviceEnabled(addon.device)) addon.connectSaved();
     }
 
     // MIDI controllers: every one the operator has ticked "Use this controller" for, if it is plugged in.
@@ -5811,7 +5805,7 @@ void MainWindow::BuildUi() {
         stripLayout->setContentsMargins(0, 0, 0, 0);
         _quickSwrStripChart = new SwrSweepChartWidget(_quickSwrStrip);
         stripLayout->addWidget(_quickSwrStripChart);
-        _quickSwrStrip->setFixedHeight(180);
+        _quickSwrStrip->setFixedHeight(160);   // the graph plus the band plan strip under it
         _quickSwrStrip->setToolTip("<qt>The SWR of the last quick sweep (the SWR button). Hover for the reading at a frequency, click to pin it. Right-click for the chart look, to speak the result, or to move it to a HUD or a window.</qt>");
         spectrumLayout->addWidget(_quickSwrStrip);
         _quickSwrStrip->hide();
@@ -7084,12 +7078,20 @@ void MainWindow::BuildUi() {
     hl2::gui::FollowScreenChanges(this);
 }
 
+void MainWindow::ReconnectAfterRadioChange() {
+    // Only from a working connection: with nothing connected, or a connect still running, the choice is just saved.
+    if (!_connected || AnyTransmitActive() || QSettings().value("radio/type", 0).toInt() == _connectedRadioType) return;
+    Disconnect();
+    OnConnectClicked();
+}
+
 void MainWindow::OnConnectClicked() {
     if (_session) {
         Disconnect();
         return;
     }
 
+    _connectedRadioType = QSettings().value("radio/type", 0).toInt();
     _connectButton->setEnabled(false);
     _statusLabel->setText("Discovering...");
     if (_connectThread.joinable()) _connectThread.join();
@@ -7138,6 +7140,7 @@ void MainWindow::ConnectWorker() {
         std::atomic<bool>& flag;
         ~DoneOnExit() { flag.store(true); }
     } doneOnExit{_connectWorkerDone};
+    const int generation = _connectGeneration.load();
     // Network adapter (2026-10-13, PCs with several network adapters): Settings > Radio Options > Network adapter can pin discovery to one
     // adapter (saved by its Windows adapter id, which survives restarts and address changes). Automatic - or a chosen adapter that is no longer
     // there or finds nothing - searches every adapter, as before.
@@ -8505,7 +8508,8 @@ void MainWindow::ConnectWorker() {
         }
 
         auto radioCopy = *radio;
-        QMetaObject::invokeMethod(this, [this, radioCopy] { OnConnected(radioCopy); }, Qt::QueuedConnection);
+        // A Disconnect between this post and its arrival has already taken the receivers down: OnConnected must not run then.
+        QMetaObject::invokeMethod(this, [this, radioCopy, generation] { if (generation == _connectGeneration.load()) OnConnected(radioCopy); }, Qt::QueuedConnection);
     } catch (const std::exception& ex) {
         QString reason = QString("Connect failed: %1").arg(ex.what());
         // Real crash found 2026-08-22 via a full crash-dump analysis
@@ -9299,8 +9303,9 @@ void MainWindow::Disconnect() {
             QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        _connectThread.join();
+        if (_connectThread.joinable()) _connectThread.join();   // a second Disconnect may have run while events were pumped
     }
+    ++_connectGeneration;
     StopAntennaSweep();   // unkeys and puts Split and RIT back while the radio is still there
     if (_qsoRecorder.Recording()) ToggleQsoRecording();
     CancelVoiceKeyerRepeat();
@@ -10820,8 +10825,15 @@ std::vector<EffectMeterSource> MainWindow::EffectMeterSources() {
         const bool sent = _pttEngaged.load() || _txTestPlaying.load(std::memory_order_relaxed);
         return sent && SteadyMs() - _micEffectsAtMs.load(std::memory_order_relaxed) < 300 ? value : 0.0f;
     };
-    const QColor cut(29, 158, 117), ess(239, 159, 39), wet(127, 119, 221), rx(55, 138, 221);
+    // The same peak reading as the TX meters' Mic, in dBFS.
+    const auto level = [this, mic] {
+        constexpr float kFoot = -60.0f;
+        const float peak = _tx ? static_cast<float>(_tx->GetMeter(TxaMeterType::MicPk)) : kFoot;
+        return mic(std::max(peak, kFoot) - kFoot) + kFoot;   // mic() gives 0 while nothing is sent: the foot of the scale
+    };
+    const QColor cut(29, 158, 117), ess(239, 159, 39), wet(127, 119, 221), rx(55, 138, 221), voice(93, 202, 90);
     return {
+        {"Mic level", level, 0.0f, "%1 dB", voice, -60.0f},
         {"Mic noise cut", [this, mic] { return mic(_micCut.Db()); }, 30.0f, "-%1 dB", cut},
         {"De-esser", [this, mic] { return mic(_txFinishingChain.IsDeEsserEnabled() ? static_cast<float>(_txFinishingChain.DeEsser().GainReductionDb()) : 0.0f); },
          20.0f, "-%1 dB", ess},
@@ -10928,7 +10940,6 @@ hl2::gui::CrossNeedlePower MainWindow::CrossNeedleNow() {
 
 void MainWindow::ShowCrossNeedleMeter() {
     if (!_crossNeedle) {
-        hl2::gui::SetCrossNeedleSource([this] { return CrossNeedleNow(); });
         _crossNeedle = std::make_unique<hl2::gui::CrossNeedleMeter>();
         _crossNeedle->extraMenu = [this](QMenu& menu) {
             menu.addSeparator();
@@ -11200,11 +11211,14 @@ void MainWindow::NoteContact(const QString& call, const QString& band) {
     const auto contact = hl2::gui::FindContactTime(call, band, QString(), now);
     if (!contact) return;
     hl2::gui::SetLastContact(call, band);
+    hl2::gui::FlashLastContact();
     statusBar()->showMessage(contact->call + ": " + hl2::gui::ContactTimeLine(*contact, now), 8000);
 }
 
 void MainWindow::PrefillLogbookForSpot(const std::string& dxCall) {
-    if (!dxCall.empty()) NoteContact(QString::fromStdString(dxCall), QString());
+    // The band matters: a CB call sign is only known as one on 11M. The spot has been tuned to by now.
+    if (!dxCall.empty())
+        NoteContact(QString::fromStdString(dxCall), QString::fromStdString(hl2::dxcluster::SpotParser::FreqToBand(CurrentFrequencyMhz() * 1000.0)));
     if (_logbookWindow && !dxCall.empty()) _logbookWindow->PrefillForSpot(QString::fromStdString(dxCall));
 }
 
@@ -15615,8 +15629,27 @@ int MainWindow::WsprSlotSeconds() const {
     return (_wsprModeCombo && _wsprModeCombo->currentData().toInt() == 15) ? 900 : 120;
 }
 
+// The controllers are made after this runs, so each entry looks its own up when it is called.
+void MainWindow::BuildAccessoryAddons() {
+    using hl2::gui::OptionalDevice;
+    const auto drop = [](auto& controller) {
+        if (controller && controller->IsConnected()) controller->Disconnect();
+    };
+    _accessories = {
+        {OptionalDevice::AntennaSwitch, "Antenna switch",
+         [this] { if (!_antennaSwitchIpEdit->text().trimmed().isEmpty()) OnAntennaSwitchConnectClicked(); },
+         [this, drop] { drop(_antennaSwitch); }},
+        {OptionalDevice::Amplifier, "Amplifier",
+         [this] { if (!_amplifierPortCombo->currentText().trimmed().isEmpty()) OnAmplifierConnectClicked(); },
+         [this, drop] { drop(_amplifier); }},
+        {OptionalDevice::AntennaTuner, "Antenna tuner (ATR-1000)", {}, [this, drop] { drop(_atr1000); }},
+        {OptionalDevice::Rotator, "Rotator", {}, [this, drop] { drop(_rotator); }},
+    };
+}
+
 void MainWindow::ApplyOptionalHardwareVisibility() {
     if (_touchConsoleWindow) _touchConsoleWindow->ApplyOptionalHardware();
+    if (_txMetersWindow) _txMetersWindow->ApplyAmplifierOption();
 }
 
 void MainWindow::OnWsprModeChanged() {
@@ -17053,6 +17086,7 @@ hl2::gui::HudListHooks MainWindow::MakeHudListHooks() {
             if (s.freqKhz < 100.0 || s.freqKhz > 60'000.0) return;   // the same plausibility check the DX Cluster panel makes
             TouchTuneToFrequencyMhz(s.freqKhz / 1000.0);
             TouchSetRxModeForSpot(QString::fromStdString(s.mode));
+            if (!s.dx.empty()) NoteContact(QString::fromStdString(s.dx), QString::fromStdString(s.band));   // the world clocks
         } else if (kind == 22) {   // a CW skimmer line: tune RX1 there in CW, as a double-click in the window does
             const double hz = _cwSkimmerWindow ? _cwSkimmerWindow->LineFrequencyHz(id) : 0.0;
             if (hz > 0.0) {
@@ -17068,6 +17102,7 @@ hl2::gui::HudListHooks MainWindow::MakeHudListHooks() {
                 const auto* freqItem = _freeDvReporterTable->item(r, 2);
                 const uint64_t hz = freqItem ? freqItem->data(Qt::UserRole).toULongLong() : 0;
                 if (hz > 0) TouchTuneToFrequencyMhz(static_cast<double>(hz) / 1'000'000.0);
+                if (const auto* modeItem = _freeDvReporterTable->item(r, 3)) FollowFreeDvStationMode(modeItem->text(), true);
                 return;
             }
         } else if (kind == 14) {
@@ -18587,6 +18622,7 @@ void MainWindow::AutoTuneToFreeDvStation(const hl2::freedv::FreeDvReporterStatio
     if (!_freeDvAutoTuneAnyBandCheck->isChecked() && band != bandOf(vfoHz)) return;
     if (_freeDvSynced.load() && stationHz != vfoHz) return;   // already hearing someone here
     if (!_freeDvAutoTune.KeyedUp(station.sid.toStdString(), stationHz, vfoHz, QDateTime::currentMSecsSinceEpoch())) return;
+    FollowFreeDvStationMode(station.mode);   // even when already on its frequency
     if (stationHz == vfoHz) return;
     TouchTuneToFrequencyMhz(stationHz / 1'000'000.0);
     // Another band can need the other sideband (the same rule as the band buttons).
@@ -18622,6 +18658,19 @@ void MainWindow::OnFreeDvReporterTableDoubleClicked(int row, int) {
     // uses for spot clicks - never touches TX, matches this app's own
     // click-to-tune convention exactly.
     if (hz > 0) TouchTuneToFrequencyMhz(static_cast<double>(hz) / 1'000'000.0);
+    if (auto* modeItem = _freeDvReporterTable->item(row, 3)) FollowFreeDvStationMode(modeItem->text(), true);
+}
+
+// Sets the FreeDV Mode box to the version a station on the Reporter uses. SwitchFreeDvMode (on the box's own signal) does the switch,
+// and waits for the end of an over. Left alone when the station's version is not one of ours, or (unless chosen by double-click) something is already being decoded.
+void MainWindow::FollowFreeDvStationMode(const QString& reporterMode, bool chosenByHand) {
+    if (!_freeDvFollowModeCheck || !_freeDvFollowModeCheck->isChecked() || !_freeDvModeCombo || !_freeDvEnabled.load()) return;
+    const int version = hl2::gui::FreeDvVersionForReporterMode(reporterMode.toStdString());
+    if (version < 0 || (_freeDvSynced.load() && !chosenByHand) || _pttEngaged.load() || _session == nullptr || _session->Transmitting()) return;
+    const int index = _freeDvModeCombo->findData(version);
+    if (index < 0 || index == _freeDvModeCombo->currentIndex()) return;
+    _freeDvModeCombo->setCurrentIndex(index);
+    statusBar()->showMessage(QString("FreeDV: switched to %1 to match the station").arg(_freeDvModeCombo->itemText(index)), 5000);
 }
 
 void MainWindow::PollFreeDvReporterState() {
@@ -20050,7 +20099,7 @@ const QList<MainWindow::AutoOpenWindowInfo>& MainWindow::AutoOpenWindows() {
     static const QList<AutoOpenWindowInfo> list = [] {
         QList<AutoOpenWindowInfo> all = {
         {"TX Meters", "txMetersWindow/shown"},
-        {"TX Power / SWR", "txPowerSwrWindow/shown"},
+        {"TX Power / SWR own window", "txPowerSwrOwnWindow/shown"},
         {"RX Meters", "rxMetersWindow/shown"},
         {"VFO Favorites", "vfoFavoritesWindow/shown"},
         {"Touch Console", "touchConsoleWindow/shown"},
@@ -20105,7 +20154,7 @@ void MainWindow::OnWindowAutoOpenToggled(const QString& windowName, bool checked
     };
     const QMap<QString, Handlers> handlers = {
         {"TX Meters", {_txMetersWindow.get(), [this] { ShowTxMetersWindow(); }}},
-        {"TX Power / SWR", {_txMetersWindow ? static_cast<QWidget*>(_txMetersWindow->PowerSwrWindow()) : nullptr, [this] { ShowTxPowerSwrWindow(); }}},
+        {"TX Power / SWR own window", {_txMetersWindow ? static_cast<QWidget*>(_txMetersWindow->PowerSwrWindow()) : nullptr, [this] { ShowTxPowerSwrWindow(); }}},
         {"RX Meters", {_rxMetersWindow.get(), [this] { ShowRxMetersWindow(); }}},
         {"VFO Favorites", {_vfoFavoritesWindow.get(), [this] { ShowVfoFavoritesWindow(); }}},
         {"Touch Console", {_touchConsoleWindow.get(), [this] { ShowTouchConsoleWindow(); }}},
@@ -20446,7 +20495,8 @@ MainWindow::TouchSnapshot MainWindow::TouchSnapshotNow() const {
 
 
 void MainWindow::TouchTuneToFrequencyMhz(double mhz) {
-    if (!_session || mhz <= 0.0) return;
+    // CAT and TCI clients can send any number: one past 32 bits of Hz would wrap round to some other frequency, transmit included.
+    if (!_session || !(mhz > 0.0) || mhz > 4000.0) return;
     // Same setText+SetRx1Frequency pairing as OnBandSelected/
     // TuneVfoFavorite - setText alone doesn't emit editingFinished, so
     // the frequency push is explicit here too.
@@ -20486,7 +20536,7 @@ public:
         return VfoAHz();
     }
     bool SetVfoBHz(double hz) override {
-        if (!_w._session || hz <= 0.0) return false;
+        if (!_w._session || !(hz > 0.0) || hz > 4e9) return false;
         if (_w._rx2Enabled.load() && _w._frequencyEdit2) {
             _w.TouchTuneRx2ToFrequencyMhz(hz / 1'000'000.0);
             return true;
@@ -20872,7 +20922,7 @@ void MainWindow::TouchSetRx2Volume(int percent) {
 }
 
 void MainWindow::TouchTuneRx2ToFrequencyMhz(double mhz) {
-    if (!_session || !_rx2Enabled.load() || !_frequencyEdit2 || mhz <= 0.0) return;
+    if (!_session || !_rx2Enabled.load() || !_frequencyEdit2 || !(mhz > 0.0) || mhz > 4000.0) return;
     // Same setText + editing-finished path as typing into RX2's frequency box
     // (setText alone doesn't emit editingFinished): clamps to the max RX
     // frequency, pushes SetReceiverFrequency(2, ...), VFO sync, waterfall band.
@@ -21695,7 +21745,7 @@ bool MainWindow::RogerBeepApplicable() const {
 // waits for it to be consumed, so it is on the air before the fade-out and unkey that follow. Bounded, so a stalled audio path can never hold
 // the release up for more than about 1.5 seconds.
 void MainWindow::PlayRogerBeepBeforeUnkey() {
-    if (!RogerBeepApplicable()) return;
+    if (_safetyUnkeying || !RogerBeepApplicable()) return;
     std::vector<float> beep = CurrentRogerBeep();
     // The transmit chain applies Mic Gain to whatever it is given (tuned for a real microphone); undo it so the level chosen here is the
     // level that reaches the modulator - the same compensation translated transmit uses.
@@ -21724,6 +21774,22 @@ void MainWindow::PlayRogerBeepBeforeUnkey() {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
     }
+}
+
+void MainWindow::SafetyUnkey(QAbstractButton* active) {
+    // Automatic transmit is stopped first: it would otherwise key again in its next slot, and VOX within a tenth of a second.
+    _ft8TxSequencer.Stop();
+    _ft4TxSequencer.Stop();
+    _wsprTxArmed = false;
+    CancelVoiceKeyerRepeat();
+    _voxHoldoffTicks = 10;
+    _voxKeyedTx = false;
+    _safetyUnkeying = true;
+    active->setChecked(false);
+    _safetyUnkeying = false;
+    UpdateFt8TxStatusLabel();
+    UpdateWsprTxStatusLabel();
+    UpdateTxSettingsTabsLock();
 }
 
 void MainWindow::RefusedTransmit(QAbstractButton* button) {
@@ -22359,7 +22425,7 @@ void MainWindow::ShowQuickSwrWindow() {
         chartLayout->setContentsMargins(6, 6, 6, 6);
         _quickSwrChart = new SwrSweepChartWidget(_quickSwrWindow);
         chartLayout->addWidget(_quickSwrChart);
-        _quickSwrWindow->resize(520, 300);
+        _quickSwrWindow->resize(520, 230);
         _quickSwrWindow->setToolTip("<qt>The SWR of the last quick sweep (the SWR button). Right-click for the chart look, to speak the result, or to move it to the strip under the spectrum or a HUD.</qt>");
         EnableWindowOptionsMenu(_quickSwrWindow, {false, {}, {}, true, {}, {}, [this](QMenu& menu) { AddQuickSwrMenu(menu, 2); }});
     }
@@ -22830,6 +22896,7 @@ void MainWindow::TxDspLoop() {
     // until WDSP genuinely has output ready, doing so here (not on the
     // audio driver's own callback thread) is the entire point of this
     // thread existing.
+    const hl2::audio::ProAudioThread scheduler;   // the multimedia scheduler keeps a busy PC from delaying the transmit audio (finding 4, 2026-12-21)
     while (true) {
         std::vector<float> chunk;
         {
@@ -23293,6 +23360,7 @@ void MainWindow::TxSenderLoop() {
     bool primed = false;
     auto paceStart = std::chrono::steady_clock::now();
     double nextSendDeadlineMs = 0.0;
+    const hl2::audio::ProAudioThread scheduler;   // its timing matters most: a late packet is a gap on the air (finding 4, 2026-12-21)
 
     while (!_stoppingTxSender.load()) {
         size_t pendingBytes;
@@ -23602,6 +23670,11 @@ void MainWindow::OnMeterTimerTick() {
         // The receiver test tone (and the moment after it, while it is still in the room) never keys the radio, even if
         // VOX was switched on while it played.
         if (!pttCurrentlyOn && (_testToneOn || (_testToneEndedMs != 0 && nowMs - _testToneEndedMs < 700))) voiceActive = false;
+        if (_voxHoldoffTicks > 0) {
+            _voxHoldoffTicks = voiceActive ? 10 : _voxHoldoffTicks - 1;
+            voiceActive = false;
+        }
+        if (!pttCurrentlyOn) _voxKeyedTx = false;   // whatever VOX keyed has ended: a later manual PTT is not VOX's to release
         if (voiceActive) {
             _voxSilenceTicks = 0;
             if (!pttCurrentlyOn) {
@@ -24134,7 +24207,7 @@ void MainWindow::OnMeterTimerTick() {
         auto* activeButton = _pttEngaged.load() ? _pttButton : (_tuning.load() ? _tuneButton : _twoToneButton);
         if (_txSafetyTimer.HasExceededLimit()) {
             statusBar()->showMessage("TX safety timer exceeded (3 min) - TX forced off", 8000);
-            activeButton->setChecked(false);
+            SafetyUnkey(activeButton);
             // Antenna Analyzer sweep, 2026-09-01 - a safety trip forcing
             // _tuneButton off mid-sweep would otherwise only interrupt the
             // CURRENT step; the sweep's own already-scheduled
@@ -24167,7 +24240,7 @@ void MainWindow::OnMeterTimerTick() {
             }
             if (auto reason = _swrTripMonitor.Evaluate(swr)) {
                 statusBar()->showMessage(QString::fromStdString(*reason), 8000);
-                activeButton->setChecked(false);
+                SafetyUnkey(activeButton);
                 if (_antennaSweepActive) StopAntennaSweep(); // see the TxSafetyTimer branch above's own remarks
             }
         }
@@ -25645,7 +25718,7 @@ namespace {
 std::vector<hl2::gui::ProfileFileFolder> ProfileFileFolders(const QString& rogerBeepFolder) {
     return {
         {"appdata", QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), {"voice_keyer_slot*.wav", "wspr_calls.txt"}},
-        {"rogerbeeps", rogerBeepFolder, {"*"}},
+        {"rogerbeeps", rogerBeepFolder, {"*.wav"}},
     };
 }
 } // namespace
@@ -25718,6 +25791,7 @@ void MainWindow::OnImportOperatorProfileClicked() {
     }
 
     hl2::gui::CopyAllSettings(profile, live, skipBox->isChecked());
+    hl2::gui::RequestImportedLayout(profile, live);
     live.sync();
     const int restored = hl2::gui::RestoreFilesFromProfile(profile, ProfileFileFolders(RogerBeepFolder()));
 

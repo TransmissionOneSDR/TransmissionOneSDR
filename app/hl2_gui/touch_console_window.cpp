@@ -1455,7 +1455,11 @@ void TouchConsoleWindow::RefreshFavoriteTiles() {
         if (favorites[i].FrequencyMhz <= 0.0) continue; // empty slot - nothing useful to show on a touch tile
         // MHz only, mode omitted - keeps the tile text short/tappable.
         const QString mhzText = QString::number(favorites[i].FrequencyMhz, 'f', 3);
-        auto* tile = MakeTile(favorites[i].Notes.isEmpty() ? mhzText : favorites[i].Notes + QChar('\n') + mhzText, _favoritesContainer);   // a favourite with notes shows them above the frequency
+        // Long notes are shortened so they stay inside the tile; the tooltip has them in full.
+        const QString notes = favorites[i].Notes.size() > 24 ? favorites[i].Notes.left(22).trimmed() + QChar(0x2026) : favorites[i].Notes;
+        auto* tile = MakeTile(notes.isEmpty() ? mhzText : notes + QChar('\n') + mhzText, _favoritesContainer);   // a favourite with notes shows them above the frequency
+        const QString note = favorites[i].Notes.isEmpty() ? QString() : favorites[i].Notes.toHtmlEscaped() + "<br>";
+        tile->setToolTip(QString("<qt>%1Tunes to this favourite, %2 MHz.</qt>").arg(note, mhzText));
         int slot = static_cast<int>(i);
         connect(tile, &QPushButton::clicked, this, [this, slot] { _mainWindow->TouchTuneVfoFavorite(slot); });
         layout->addWidget(tile, shown / columns, shown % columns);

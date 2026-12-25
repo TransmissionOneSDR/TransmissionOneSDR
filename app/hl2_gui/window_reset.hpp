@@ -17,6 +17,10 @@ inline constexpr const char* kWindowResetRequestKey = "installer/resetWindowsAnd
 /// ("windows to open at start") are set too, so they show what happens and can be unticked.
 void OpenDefaultWindows(QSettings& settings);
 
+/// The meters a fresh install starts with (user, 2026-12-23): every separate meter (the Classic layout) in the TX and RX Meters
+/// windows open too, with power and SWR inside TX Meters. Only for a fresh install: a layout reset keeps the chosen meter layouts.
+void SetFreshInstallMeters(QSettings& settings);
+
 /// Whether this setting is part of the window layout or of the custom HUDs.
 [[nodiscard]] bool IsWindowLayoutSettingKey(const QString& key);
 

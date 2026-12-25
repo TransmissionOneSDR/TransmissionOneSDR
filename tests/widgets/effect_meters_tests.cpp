@@ -80,6 +80,14 @@ TEST_CASE("Effect meters: the style is shared and the size follows what is shown
     CHECK_FALSE(hud.grab().isNull());
 }
 
+TEST_CASE("Effect meters: a level with a scale below zero draws", "[effectmeters]") {
+    EnsureApp();
+    const KeptSettings kept;
+    EffectMetersView view({{"Mic level", [] { return -12.0f; }, 0.0f, "%1 dB", Qt::green, -60.0f}}, /*onHud=*/false);
+    view.resize(view.NaturalSize());
+    CHECK_FALSE(view.grab().isNull());
+}
+
 TEST_CASE("Effect meters: a HUD takes only the height the meters need", "[effectmeters]") {
     EnsureApp();
     const KeptSettings kept;

@@ -8,6 +8,11 @@ void OpenDefaultWindows(QSettings& settings) {
     for (const char* key : {"txMetersWindow/shown", "rxMetersWindow/shown", "gui/autoOpen_TX Meters", "gui/autoOpen_RX Meters"}) settings.setValue(key, true);
 }
 
+void SetFreshInstallMeters(QSettings& settings) {
+    settings.setValue("txMeters/look", 0);   // TxMeterLook::Classic
+    settings.setValue("rxMeters/look", 0);   // RxMeterLook::Classic
+}
+
 bool IsWindowLayoutSettingKey(const QString& key) {
     const auto starts = [&key](const char* prefix) { return key.startsWith(QLatin1String(prefix), Qt::CaseInsensitive); };
     if (starts("savedLayouts/")) return false;   // a reset clears where things are now, not the layouts saved by name

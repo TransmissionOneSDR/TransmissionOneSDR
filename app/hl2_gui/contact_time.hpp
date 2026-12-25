@@ -37,6 +37,13 @@ struct ContactTime {
 void SetLastContact(const QString& call, const QString& band, const QString& grid = {});
 [[nodiscard]] std::optional<ContactTime> LastContactTime(const QDateTime& utc);
 
+/// A station has just been picked from a spot: its clock flashes, as the spot lists do when a spot arrives.
+void FlashLastContact();
+inline constexpr qint64 kContactFlashMs = 10000;   // how long it goes on flashing
+inline constexpr qint64 kContactPulseMs = 1000;    // one flash
+/// How strongly the Contact clock is lit at `nowMs`: each flash starts at 1 and fades, until kContactFlashMs after the pick.
+[[nodiscard]] double ContactFlash(qint64 nowMs);
+
 /// The next sunrise or sunset at a place, to the minute.
 struct SunNews {
     bool upNow = false;      // the sun is above the horizon there

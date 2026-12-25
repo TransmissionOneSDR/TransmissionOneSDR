@@ -75,8 +75,10 @@ protected:
     void showEvent(QShowEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
 
+public:
+    void ReloadHome();   // the home location was changed in Settings
+
 private:
-    void ReloadHome();
     void PaintNewStyle(QPainter& painter, const QPointF& center, double k);
     [[nodiscard]] QColor Accent() const;
     void RebuildMap(int diameter);

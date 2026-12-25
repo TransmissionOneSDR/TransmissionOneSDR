@@ -136,7 +136,7 @@ const TooltipEntry kEntries[] = {
     {"Live map/Full screen", "Fills the screen with this map. Esc goes back."},
     {"Loupedeck CT layout/Open window", "Opens the window where you lay out what each Loupedeck CT button and dial does."},
     {"Windows auto-open on launch/TX Meters", "Opens the TX Meters window now, and again each time the program starts."},
-    {"Windows auto-open on launch/TX Power / SWR", "Opens the TX Power / SWR window now, and again each time the program starts."},
+    {"Windows auto-open on launch/TX Power / SWR own window", "Takes the power and SWR meters out of TX Meters into a window of their own, now and each time the program starts. Close that window to put them back."},
     {"Windows auto-open on launch/RX Meters", "Opens the RX Meters window now, and again each time the program starts."},
     {"Windows auto-open on launch/VFO Favorites", "Opens the VFO Favorites window now, and again each time the program starts."},
     {"Windows auto-open on launch/Touch Console", "Opens the Touch Console window now, and again each time the program starts."},

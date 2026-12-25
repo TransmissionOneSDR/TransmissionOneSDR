@@ -6,6 +6,8 @@
 
 #include <asio/ip/address_v4.hpp>
 
+#include "hl2/audio/pro_audio_thread.hpp"
+
 namespace hl2::protocol {
 
 RadioSession::RadioSession(asio::ip::udp::endpoint radioEndpoint, HermesLite2Info radio)
@@ -38,6 +40,9 @@ RadioSession::RadioSession(asio::ip::udp::endpoint radioEndpoint, HermesLite2Inf
     // An exception escaping a handler (a throwing user callback, a decode of an unexpected frame) would leave this thread and call std::terminate,
     // taking the whole program down - possibly while transmitting. Log it and keep the io loop alive instead.
     _ioThread = std::thread([this] {
+        // The thread that reads the radio's packets (and runs the receive processing): the multimedia scheduler keeps a busy PC from
+        // delaying it, so fewer packets are lost (performance audit finding 4, 2026-12-21). "Audio", not "Pro Audio": it does heavy work.
+        const hl2::audio::ProAudioThread scheduler(L"Audio");
         while (!_stopping.load()) {
             try {
                 _io.run();

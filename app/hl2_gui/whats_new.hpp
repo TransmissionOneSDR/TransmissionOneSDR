@@ -7,7 +7,7 @@
 #include <QStringList>
 
 // "What's new" notes (2026-10-23). The window shows the notes for versions the operator has not seen yet, once, on the first launch after an
-// update; Help > What's new shows them all. The program version number stays 0.1.0, so "seen" is a note revision that is raised by hand
+// update; Help > What's new shows them all. The program version number is not used here: "seen" is a note revision that is raised by hand
 // (add an entry at the START of WhatsNewHistory with the next number; the list is newest first) whenever there is something worth telling testers.
 namespace hl2::gui {
 
