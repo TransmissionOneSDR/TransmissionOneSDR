@@ -138,8 +138,20 @@ QString FormatFavoriteFrequency(double mhz) {
     return QString::number(mhz, 'f', cb && wholeKhz ? 3 : 6);
 }
 
+QString FavoriteFrequencyText(const VfoFavoriteSlot& favorite) {
+    if (favorite.ToMhz <= 0.0) return FormatFavoriteFrequency(favorite.FrequencyMhz);
+    // A range is written short so it leaves room for the note: spare zeros are dropped (144-146, 446.00625-446.19375).
+    const auto brief = [](double mhz) {
+        QString text = QString::number(mhz, 'f', 5);
+        while (text.endsWith('0')) text.chop(1);
+        if (text.endsWith('.')) text.chop(1);
+        return text;
+    };
+    return brief(favorite.FrequencyMhz) + "-" + brief(favorite.ToMhz);
+}
+
 QStringList FavoriteCells(int slot, const VfoFavoriteSlot& favorite, const QString& modeName) {
-    return {QString::number(slot + 1), FormatFavoriteFrequency(favorite.FrequencyMhz), modeName, favorite.Notes};
+    return {QString::number(slot + 1), FavoriteFrequencyText(favorite), modeName, favorite.Notes};
 }
 
 // ---- Shortwave stations -----------------------------------------------------------------------------------------------------------------
@@ -243,6 +255,7 @@ QString WindowKindName(int kind) {
     if (kind == 44) return "CPU and network monitor";
     if (kind == 45) return "Cross-needle power and SWR";
     if (kind == 46) return "Quick SWR sweep";
+    if (kind == 47) return "DAB Radio";
     return {};
 }
 
@@ -293,10 +306,10 @@ std::vector<int> ResolveColumns(int kind, const QStringList& wantedIds) {
 
 // ---- HUD item kinds and on/off buttons -----------------------------------------------------------------------------------------------
 
-bool IsKnownKind(int kind) { return kind >= 0 && kind <= 46; }
+bool IsKnownKind(int kind) { return kind >= 0 && kind <= 47; }
 bool IsEqKind(int kind) { return kind >= 3 && kind <= 5; }
 bool IsListKind(int kind) { return (kind >= 6 && kind <= 8) || kind == 14 || kind == 17 || (kind >= 22 && kind <= 28); }
-bool IsViewKind(int kind) { return kind >= 29 && kind <= 46; }
+bool IsViewKind(int kind) { return kind >= 29 && kind <= 47; }
 bool IsToggleKind(int kind) { return kind == 9; }
 bool IsSpectrumKind(int kind) { return kind == 10; }
 bool IsRotatorKind(int kind) { return kind == 11; }

@@ -263,13 +263,32 @@ void Rx2Window::BuildUi() {
         swButton->setObjectName("modeQuickButton");
         swButton->setCheckable(true);
         auto* swMenu = new QMenu(swButton);
-        for (int i = static_cast<int>(kBands.size()); BandForComboIndex(i); ++i) {
+        for (int i = static_cast<int>(kBands.size()); i < FirstVhfComboIndex(); ++i) {
             const Band* band = BandForComboIndex(i);
             swMenu->addAction(band->Name, this, [this, i] { _mainWindow->_bandCombo2->setCurrentIndex(i); });
         }
         swButton->setMenu(swMenu);
         bandRowLayout->addWidget(swButton);
         _bandButtonGroup->addButton(swButton, 1000);
+    }
+    // VHF/UHF (2026-12-22): one "V/UHF" menu button after it; a band the radio cannot reach is greyed out.
+    {
+        auto* vhfButton = new QPushButton("V/UHF", bandRow);
+        vhfButton->setObjectName("modeQuickButton");
+        vhfButton->setCheckable(true);
+        vhfButton->setToolTip("VHF and UHF bands (6m, 4m, 2m, 70cm) and PMR446 for receiver 2. Greyed-out bands are beyond this radio.");
+        auto* vhfMenu = new QMenu(vhfButton);
+        for (int i = FirstVhfComboIndex(); BandForComboIndex(i); ++i) {
+            QAction* action = vhfMenu->addAction(BandForComboIndex(i)->Name, this, [this, i] { _mainWindow->_bandCombo2->setCurrentIndex(i); });
+            action->setData(i);
+        }
+        connect(vhfMenu, &QMenu::aboutToShow, this, [this, vhfMenu] {
+            for (QAction* action : vhfMenu->actions())
+                action->setEnabled(BandForComboIndex(action->data().toInt())->DefaultHz <= _mainWindow->MaxTuneMhz() * 1e6);
+        });
+        vhfButton->setMenu(vhfMenu);
+        bandRowLayout->addWidget(vhfButton);
+        _bandButtonGroup->addButton(vhfButton, 1001);
     }
     headerGroupLayout->addWidget(bandRow);
     _bandRow = bandRow;
@@ -628,7 +647,7 @@ void Rx2Window::SyncBandButtonsFromCombo() {
     if (!combo || !_bandButtonGroup) return;
     const int current = combo->currentIndex();
     const bool shortwave = current >= static_cast<int>(kBands.size());
-    if (QAbstractButton* button = _bandButtonGroup->button(shortwave ? 1000 : current)) {
+    if (QAbstractButton* button = _bandButtonGroup->button(current >= FirstVhfComboIndex() ? 1001 : shortwave ? 1000 : current)) {
         button->setChecked(true);
     }
     for (QAbstractButton* button : _bandButtonGroup->buttons()) {

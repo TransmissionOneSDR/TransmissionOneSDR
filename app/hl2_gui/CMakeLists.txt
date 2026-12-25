@@ -102,6 +102,12 @@ add_executable(hl2_gui WIN32
     beacon_window.cpp
     beacon_map_widget.cpp
     radio_link.cpp
+    dab_window.cpp
+    hf_weather_window.cpp
+    wide_view_window.cpp
+    dab_view.cpp
+    dab_eq_panel.cpp
+    aircraft_window.cpp
     spectrum_widget.cpp
     tx_outline.cpp
     tx_looks.cpp
@@ -368,7 +374,23 @@ qt_add_shaders(hl2_gui "hl2_shaders_globe3d"
 )
 
 target_compile_definitions(hl2_gui PRIVATE HL2_APP_VERSION="${PROJECT_VERSION}")
-target_link_libraries(hl2_gui PRIVATE Qt6::WebSockets Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Network OpenGL::GL hl2_protocol hl2_protocol2 hl2_wdsp hl2_audio hl2_hardware hl2_tci hl2_cat hl2_logbook hl2_dxcluster hl2_midi hl2_freedv hl2_translate hl2_ft8 hl2_jtty hl2_wspr hl2_jt hl2_rade hl2_stream advapi32 crypt32 iphlpapi dxgi winmm mf mfplat mfreadwrite mfuuid strmiids dwmapi propsys ole32)
+# The SDRplay helper (sdrplay_helper/) goes in sdrplay beside the program, where the program looks for it.
+if(TARGET t1_sdrplay_helper)
+    add_custom_target(t1_sdrplay_copy
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hl2_gui>/sdrplay"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:t1_sdrplay_helper>" "$<TARGET_FILE_DIR:hl2_gui>/sdrplay"
+        COMMENT "Copying the SDRplay helper into sdrplay beside hl2_gui.exe")
+    add_dependencies(hl2_gui t1_sdrplay_copy)
+endif()
+# The RTL-SDR and RX-888 helpers (usb_helpers/), likewise, in rtlsdr and rx888.
+foreach(_radio rtlsdr rx888)
+    add_custom_target(t1_${_radio}_copy
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hl2_gui>/${_radio}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:t1_${_radio}_helper>" "$<TARGET_FILE_DIR:hl2_gui>/${_radio}"
+        COMMENT "Copying the ${_radio} helper beside hl2_gui.exe")
+    add_dependencies(hl2_gui t1_${_radio}_copy)
+endforeach()
+target_link_libraries(hl2_gui PRIVATE Qt6::WebSockets Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Network OpenGL::GL hl2_protocol hl2_protocol2 hl2_wdsp hl2_audio hl2_hardware hl2_tci hl2_cat hl2_logbook hl2_dxcluster hl2_midi hl2_freedv hl2_translate hl2_ft8 hl2_jtty hl2_wspr hl2_jt hl2_rade hl2_stream hl2_rx888 hl2_helper hl2_sdrplay hl2_dab hl2_dv hl2_adsb hl2_ais hl2_vdl2 hl2_sensors advapi32 crypt32 iphlpapi dxgi winmm mf mfplat mfreadwrite mfuuid strmiids dwmapi propsys ole32)
 
 # QRhi rendering rewrite (2026-09-03) - qrhi_spectrum_renderer.cpp includes
 # <rhi/qrhi.h>, which lives under Qt6::Gui's own versioned "private-style"
@@ -671,4 +693,11 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/deepfilter/deep_filter_ladspa.dll")
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/deepfilter/README.md" "$<TARGET_FILE_DIR:hl2_gui>/DeepFilterNet-notice.txt")
 else()
     message(WARNING "third_party/deepfilter/deep_filter_ladspa.dll is missing (see the README there): DFN will be off.")
+endif()
+
+# The DAB decoder's libraries go beside the program.
+if(TARGET dab_cmdline)
+    add_custom_command(TARGET hl2_gui POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/build/vcpkg_dab/x64-windows/bin/faad-2.dll"
+            "${CMAKE_SOURCE_DIR}/third_party/fftw/win64/libfftw3f-3.dll" "$<TARGET_FILE_DIR:hl2_gui>")
 endif()

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <array>
 #include <memory>
 #include <mutex>
@@ -18,6 +20,9 @@ struct SliceSettings {
     double filterLowHz = 150.0;      // the passband edges as RX1 would use them for this mode (the caller computes them, as ComputeRxFilterEdges does)
     double filterHighHz = 2850.0;
     double volume = 1.0;             // linear gain on this slice's audio before it is added to RX1's
+    bool nr = false;                 // noise reduction on this slice alone: WDSP's NR, NR2 and NNR, at their built-in settings
+    bool nr2 = false;
+    bool nnr = false;
 };
 
 /// Software slices: each is its own WDSP receive channel fed the SAME wire-rate I/Q block as RX1, with WDSP's shift stage moving the slice's frequency to the middle of
@@ -26,6 +31,10 @@ struct SliceSettings {
 class SliceBank {
 public:
     static constexpr int kMaxSlices = 3;
+
+    /// The signal inside this slice's filter as WDSP reads it (its S-meter value, before any calibration); empty when the slice is off or
+    /// outside the span, where there is nothing to read.
+    [[nodiscard]] std::optional<double> SignalDb(int index) const;
 
     /// firstChannel: the WDSP channel number of slice 0 (the next kMaxSlices - 1 numbers must be free); the rates and the wire block size are RX1's own.
     SliceBank(int firstChannel, int wireSampleRate, int audioSampleRate, int wireBufferSize);

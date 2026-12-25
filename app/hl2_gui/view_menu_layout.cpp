@@ -13,11 +13,11 @@ constexpr char kGroupProperty[] = "viewMenuGroup";
 
 const std::vector<ViewMenuEntry>& ViewMenuLayout() {
     static const std::vector<ViewMenuEntry> layout{
-        {"Show RX2", {}}, {"Slices", {}}, {"Settings", {}}, {"VFO Favorites", {}}, {"Meters", {"RX Meters", "TX Meters", "Cross-needle Power and SWR", "CPU and Network Monitor"}}, {"Logbook", {}}, {"DX Spots", {}},
+        {"Show RX2", {}}, {"Slices", {}}, {"Wide Spectrum (SDRplay)", {}}, {"Settings", {}}, {"VFO Favorites", {}}, {"Meters", {"RX Meters", "TX Meters", "Cross-needle Power and SWR", "CPU and Network Monitor"}}, {"Logbook", {}}, {"DX Spots", {}},
         {"PureSignal", {}}, {"-", {}},
         {"Audio and Voice", {"RX1 Graphic EQ", "TX Graphic EQ", "TX Audio Check", "Voice Keyer", "-", "Instant Replay", "Voice Control", "Audio Interface Panel", "-",
                              "Live Translation", "Live Captions"}},
-        {"Digital Modes", {"Digital Decodes (FT8/FT4/WSPR)", "CW Skimmer", "FreeDV Reporter"}},
+        {"Digital Modes", {"Digital Decodes (FT8/FT4/WSPR)", "CW Skimmer", "FreeDV Reporter", "DAB Radio (SDRplay)", "Digital Voice", "Weather Fax and NAVTEX (SDRplay)", "Aircraft Map (ADS-B, SDRplay)", "Ship Map (AIS, SDRplay)", "Aircraft Messages (ACARS, SDRplay)", "Wireless Sensors (433 MHz, SDRplay)", "APRS Map (144.800 MHz, SDRplay)", "Aircraft Messages (VDL2, SDRplay)", "Weather Balloons (400 MHz, SDRplay)"}},
         {"Spots and Propagation", {"Propagation Map", "PSK Reporter Map", "Where I'm Heard", "-", "Shortwave labels on the spectrum (EiBi)",
                                    "Shortwave Station List", "Beacon Monitor"}},
         {"Logs and Reminders", {"TX Log", "QSL Cards", "Reminders and Events", "World Clocks"}},

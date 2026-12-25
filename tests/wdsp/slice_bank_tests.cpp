@@ -73,6 +73,21 @@ TEST_CASE("SliceBank brings a station away from RX1's frequency into the slice's
     CHECK(onTarget > 8.0 * offTarget);
 }
 
+TEST_CASE("A slice has its own signal reading, and none when off or outside the span", "[wdsp][slice]") {
+    hl2::wdsp::SliceBank bank(/*firstChannel=*/24, kWireRate, kAudioRate, kWireBlock);
+    CHECK_FALSE(bank.SignalDb(0).has_value());
+    bank.SetMainFrequency(14'200'000.0);
+    hl2::wdsp::SliceSettings s;
+    s.enabled = true;
+    s.frequencyHz = 14'210'000.0;
+    s.nr = s.nr2 = s.nnr = true;
+    bank.Configure(0, s);
+    CHECK(bank.SignalDb(0).has_value());
+    CHECK_FALSE(bank.SignalDb(1).has_value());
+    bank.SetMainFrequency(7'100'000.0);
+    CHECK_FALSE(bank.SignalDb(0).has_value());
+}
+
 TEST_CASE("SliceBank works for a slice below RX1's frequency too", "[wdsp][slice]") {
     const double carrier = -35000.0 + 1000.0;   // 1 kHz above a slice 35 kHz below RX1
     const double onTarget = SliceRms(UsbSliceAt(kMainHz - 35000.0), carrier);

@@ -4,6 +4,7 @@
 #include <QCloseEvent>
 #include <algorithm>
 #include <array>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
@@ -115,9 +116,78 @@ void VfoFavoritesWindow::BuildUi() {
     buttonRow->addWidget(thresholdSpin);
     buttonRow->addWidget(holdLabel);
     buttonRow->addWidget(holdSpin);
+    auto* nextButton = new QPushButton("Next", central);
+    nextButton->setToolTip("While scanning: leave this frequency and carry on.");
+    connect(nextButton, &QPushButton::clicked, _mainWindow, [mw = _mainWindow] { mw->_vfoScanSkip = true; });
+    auto* moveOnCheck = new QCheckBox("Move on after Wait", central);
+    moveOnCheck->setChecked(QSettings().value("vfoFavorites/scanMoveOn", true).toBool());
+    moveOnCheck->setToolTip("Ticked: the scan stays on a signal for the Wait time, then carries on. Unticked: it stays as long as the signal is there.");
+    connect(moveOnCheck, &QCheckBox::toggled, _mainWindow, [mw = _mainWindow](bool on) {
+        QSettings().setValue("vfoFavorites/scanMoveOn", on);
+        mw->_vfoScanMoveOn = on;
+    });
+    buttonRow->addWidget(moveOnCheck);
+    buttonRow->addWidget(nextButton);
     buttonRow->addStretch(1);
     buttonRow->addWidget(new QLabel("Right-click to add", central));
     layout->addLayout(buttonRow);
+
+    // Range scan (2026-12-22): steps from one frequency to another, stopping on a signal as the favourites scan does.
+    auto* rangeRow = new QHBoxLayout();
+    const auto rangeSpin = [central](const char* key, double standard, int decimals, double low, double high, const QString& suffix) {
+        auto* spin = new QDoubleSpinBox(central);
+        spin->setRange(low, high);
+        spin->setDecimals(decimals);
+        spin->setSuffix(suffix);
+        spin->setValue(QSettings().value(key, standard).toDouble());
+        QObject::connect(spin, &QDoubleSpinBox::valueChanged, spin, [key](double v) { QSettings().setValue(key, v); });
+        return spin;
+    };
+    auto* fromSpin = rangeSpin("rangeScan/fromMhz", 145.0, 5, 0.1, 2000.0, " MHz");
+    auto* toSpin = rangeSpin("rangeScan/toMhz", 146.0, 5, 0.1, 2000.0, " MHz");
+    auto* stepSpin = rangeSpin("rangeScan/stepKhz", 12.5, 3, 0.1, 1000.0, " kHz");
+    fromSpin->setToolTip("The frequency the range scan starts at.");
+    toSpin->setToolTip("The frequency the range scan stops at. It must be above \"From\".");
+    stepSpin->setToolTip("How far the range scan moves each step.");
+    auto* preset = new QComboBox(central);
+    preset->setToolTip("Fills in the range and step for a common band. Set the mode yourself (shown in brackets). Check your own band plan.");
+    preset->addItem("Choose a band...");
+    const struct { const char* name; double from, to, step; } bands[] = {
+        {"Airband (AM)", 118.0, 137.0, 25.0},        {"2 m amateur (FM)", 144.0, 146.0, 12.5},  {"Marine VHF (FM)", 156.0, 162.05, 25.0},
+        {"PMR446 (FM)", 446.00625, 446.19375, 12.5}, {"70 cm amateur (FM)", 430.0, 440.0, 25.0}, {"Broadcast radio (WFM)", 87.5, 108.0, 100.0}};
+    for (const auto& b : bands) preset->addItem(b.name, QVariantList{b.from, b.to, b.step});
+    connect(preset, QOverload<int>::of(&QComboBox::activated), central, [preset, fromSpin, toSpin, stepSpin](int index) {
+        const QVariantList v = preset->itemData(index).toList();
+        if (v.size() != 3) return;
+        fromSpin->setValue(v[0].toDouble());
+        toSpin->setValue(v[1].toDouble());
+        stepSpin->setValue(v[2].toDouble());
+    });
+    auto* rangeButton = new QPushButton("Scan range", central);
+    rangeButton->setCheckable(true);
+    rangeButton->setToolTip("Steps RX1 through the range and waits on any signal stronger than \"Stop above\".");
+    _mainWindow->_rangeScanButton = rangeButton;
+    connect(rangeButton, &QPushButton::toggled, _mainWindow, [mw = _mainWindow, fromSpin, toSpin, stepSpin](bool on) {
+        if (on) mw->StartRangeScan(fromSpin->value(), toSpin->value(), stepSpin->value());
+        else mw->StopVfoFavoriteScan("Range scan stopped.");
+    });
+    auto* addRange = new QPushButton("Add range to list", central);
+    addRange->setToolTip("Puts From, To, Step and the current RX1 mode in the favourites list. Click that row to scan it, and again to stop.");
+    connect(addRange, &QPushButton::clicked, central, [mw = _mainWindow, central, fromSpin, toSpin, stepSpin] {
+        if (!mw->AddVfoFavoriteRange(fromSpin->value(), toSpin->value(), stepSpin->value()))
+            QMessageBox::information(central, "VFO Favorites", "Not added: \"To\" must be above \"From\", and one row in the list must be free.");
+    });
+    rangeRow->addWidget(rangeButton);
+    rangeRow->addWidget(preset);
+    rangeRow->addWidget(addRange);
+    rangeRow->addWidget(new QLabel("From", central));
+    rangeRow->addWidget(fromSpin);
+    rangeRow->addWidget(new QLabel("To", central));
+    rangeRow->addWidget(toSpin);
+    rangeRow->addWidget(new QLabel("Step", central));
+    rangeRow->addWidget(stepSpin);
+    rangeRow->addStretch(1);
+    layout->addLayout(rangeRow);
 
     auto* table = new QTableWidget(VfoFavorites::SlotCount, 3, central);
     _mainWindow->_vfoFavoritesTable = table;
@@ -143,7 +213,8 @@ void VfoFavoritesWindow::BuildUi() {
                                   std::pair{"AM", hl2::wdsp::RxMode::Am}, std::pair{"FM", hl2::wdsp::RxMode::Fm},
                                   std::pair{"CW-L", hl2::wdsp::RxMode::CwL}, std::pair{"CW-U", hl2::wdsp::RxMode::CwU},
                                   std::pair{"DIGU", hl2::wdsp::RxMode::DigU}, std::pair{"DIGL", hl2::wdsp::RxMode::DigL},
-                                  std::pair{"SAM", hl2::wdsp::RxMode::Sam}, std::pair{"DSB", hl2::wdsp::RxMode::Dsb}}) {
+                                  std::pair{"SAM", hl2::wdsp::RxMode::Sam}, std::pair{"DSB", hl2::wdsp::RxMode::Dsb},
+                                  std::pair{"WFM", hl2::wdsp::RxMode::Wbfm}}) {
             modeCombo->addItem(name, static_cast<int>(mode));
         }
         connect(modeCombo, &QComboBox::currentIndexChanged, _mainWindow,

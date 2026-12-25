@@ -37,51 +37,7 @@ namespace hl2::gui {
 // track; matched here by just checking the current VFO frequency inline.
 // Declared in receiver_panel.hpp (2026-10-01) so TouchConsoleWindow's own
 // signal meter can reuse it - see that declaration's own remarks.
-QString FormatSMeterReading(double dbm, bool aboveS9Frequency) {
-    int s = 9;
-    int over9 = 0;
-    if (aboveS9Frequency) {
-        if (dbm <= -144.0) { s = 0; over9 = 0; }
-        else if (dbm <= -138.0) { s = 1; over9 = 0; }
-        else if (dbm <= -132.0) { s = 2; over9 = 0; }
-        else if (dbm <= -126.0) { s = 3; over9 = 0; }
-        else if (dbm <= -120.0) { s = 4; over9 = 0; }
-        else if (dbm <= -114.0) { s = 5; over9 = 0; }
-        else if (dbm <= -108.0) { s = 6; over9 = 0; }
-        else if (dbm <= -102.0) { s = 7; over9 = 0; }
-        else if (dbm <= -96.0) { s = 8; over9 = 0; }
-        else if (dbm <= -90.0) { s = 9; over9 = 0; }
-        else if (dbm <= -86.0) { s = 9; over9 = 5; }
-        else if (dbm <= -80.0) { s = 9; over9 = 10; }
-        else if (dbm <= -76.0) { s = 9; over9 = 15; }
-        else if (dbm <= -66.0) { s = 9; over9 = 20; }
-        else if (dbm <= -56.0) { s = 9; over9 = 30; }
-        else if (dbm <= -46.0) { s = 9; over9 = 40; }
-        else if (dbm <= -36.0) { s = 9; over9 = 50; }
-        else { s = 9; over9 = 60; }
-    } else {
-        if (dbm <= -124.0) { s = 0; over9 = 0; }
-        else if (dbm <= -118.0) { s = 1; over9 = 0; }
-        else if (dbm <= -112.0) { s = 2; over9 = 0; }
-        else if (dbm <= -106.0) { s = 3; over9 = 0; }
-        else if (dbm <= -100.0) { s = 4; over9 = 0; }
-        else if (dbm <= -94.0) { s = 5; over9 = 0; }
-        else if (dbm <= -88.0) { s = 6; over9 = 0; }
-        else if (dbm <= -82.0) { s = 7; over9 = 0; }
-        else if (dbm <= -76.0) { s = 8; over9 = 0; }
-        else if (dbm <= -70.0) { s = 9; over9 = 0; }
-        else if (dbm <= -66.0) { s = 9; over9 = 5; }
-        else if (dbm <= -60.0) { s = 9; over9 = 10; }
-        else if (dbm <= -56.0) { s = 9; over9 = 15; }
-        else if (dbm <= -46.0) { s = 9; over9 = 20; }
-        else if (dbm <= -36.0) { s = 9; over9 = 30; }
-        else if (dbm <= -26.0) { s = 9; over9 = 40; }
-        else if (dbm <= -16.0) { s = 9; over9 = 50; }
-        else { s = 9; over9 = 60; }
-    }
-    if (over9 > 0) return QString("S%1+%2").arg(s).arg(over9);
-    return QString("S%1").arg(s);
-}
+// (FormatSMeterReading is defined in meter_widget.cpp, so the Slices window and the tests can use it without this panel.)
 
 ReceiverPanel::ReceiverPanel(MainWindow* mainWindow, bool isRx2, QWidget* parent)
     : QGroupBox(isRx2 ? "Receive (RX2)" : "Receive (RX1)", parent), _mainWindow(mainWindow), _isRx2(isRx2) {
@@ -129,10 +85,12 @@ void ReceiverPanel::BuildUiRx1() {
     double restoredFreqMhz = QSettings().value("radio/lastFrequencyMhz", 14.074).toDouble();
     // A saved value that is not a real frequency (0 from an empty box, NaN, or out of the radio's 0-60 MHz range) would be tuned to on connect
     // and overflow the Hz conversion; the 14.074 default is used instead.
-    if (!(restoredFreqMhz >= 0.01 && restoredFreqMhz <= 60.0)) restoredFreqMhz = 14.074;
+    const double ceilingMhz = hl2::gui::HighestFrequencyMhzFor(QSettings().value("radio/type", 0).toInt());
+    if (!(restoredFreqMhz >= 0.01 && restoredFreqMhz <= ceilingMhz)) restoredFreqMhz = 14.074;
     QString restoredFreqText = QString::number(restoredFreqMhz, 'f', 6);
 
     _mainWindow->_vfoDisplay = new VfoDisplayWidget(this);
+    _mainWindow->_vfoDisplay->SetMaxHz(ceilingMhz * 1'000'000.0);
     _mainWindow->_vfoDisplay->SetFrequencyHz(restoredFreqMhz * 1'000'000.0);
     _mainWindow->_vfoDisplay->setEnabled(false);
     // Not added as a visible row here, 2026-08-29 (user: "the frequency
@@ -145,7 +103,7 @@ void ReceiverPanel::BuildUiRx1() {
     connect(_mainWindow->_vfoDisplay, &VfoDisplayWidget::FrequencyChangeRequested, _mainWindow, &MainWindow::OnVfoDigitStepRequested);
 
     _mainWindow->_frequencyEdit = new QLineEdit(restoredFreqText, this);
-    _mainWindow->_frequencyEdit->setValidator(new QDoubleValidator(0.0, 60.0, 6, _mainWindow->_frequencyEdit));
+    _mainWindow->_frequencyEdit->setValidator(new QDoubleValidator(0.0, hl2::gui::HighestFrequencyMhzFor(QSettings().value("radio/type", 0).toInt()), 6, _mainWindow->_frequencyEdit));
     _mainWindow->_frequencyEdit->setEnabled(false);
     connect(_mainWindow->_frequencyEdit, &QLineEdit::editingFinished, _mainWindow, &MainWindow::OnFrequencyEditingFinished);
     connect(_mainWindow->_frequencyEdit, &QLineEdit::textChanged, _mainWindow->_vfoDisplay, [this](const QString& text) {
@@ -185,7 +143,7 @@ void ReceiverPanel::BuildUiRx1() {
              std::pair{"LSB", RxMode::Lsb}, std::pair{"USB", RxMode::Usb}, std::pair{"AM", RxMode::Am},
              std::pair{"FM", RxMode::Fm}, std::pair{"CW-L", RxMode::CwL}, std::pair{"CW-U", RxMode::CwU},
              std::pair{"DIGU", RxMode::DigU}, std::pair{"DIGL", RxMode::DigL}, std::pair{"SAM", RxMode::Sam},
-             std::pair{"DSB", RxMode::Dsb}}) {
+             std::pair{"DSB", RxMode::Dsb}, std::pair{"WFM", RxMode::Wbfm}}) {
         _mainWindow->_rxModeCombo->addItem(name, static_cast<int>(mode));
     }
     _mainWindow->_rxModeCombo->setCurrentIndex(1); // USB, matches RxChannel's own construction-time default
@@ -254,7 +212,8 @@ void ReceiverPanel::BuildUiRx1() {
     _mainWindow->_bandCombo = new QComboBox(this);
     for (const auto& band : kBands) _mainWindow->_bandCombo->addItem(band.Name);
     // Shortwave broadcast bands follow the ham bands (BandForComboIndex): selected from the "SW" button on the RX1 band row.
-    for (int i = static_cast<int>(kBands.size()); BandForComboIndex(i); ++i) _mainWindow->_bandCombo->addItem("SW " + BandForComboIndex(i)->Name);
+    for (int i = static_cast<int>(kBands.size()); i < FirstVhfComboIndex(); ++i) _mainWindow->_bandCombo->addItem("SW " + BandForComboIndex(i)->Name);
+    for (const auto& band : kVhfBands) _mainWindow->_bandCombo->addItem(band.Name);
     // Restore across restart, 2026-09-03 - set BEFORE connecting OnBandSelected
     // (like the plain 20m default below), NOT via the usual post-connect
     // PersistComboText pattern: OnBandSelected unconditionally overwrites
@@ -688,6 +647,7 @@ void ReceiverPanel::BuildUiRx2() {
     // its previous relative order). Moved verbatim from their original
     // spots further down this function.
     _mainWindow->_vfoDisplay2 = new VfoDisplayWidget(this);
+    _mainWindow->_vfoDisplay2->SetMaxHz(hl2::gui::HighestFrequencyMhzFor(QSettings().value("radio/type", 0).toInt()) * 1'000'000.0);
     _mainWindow->_vfoDisplay2->SetFrequencyHz(14'074'000.0);
     _mainWindow->_vfoDisplay2->setEnabled(false);
     // Not added as a visible row here - see RX1's own _vfoDisplay remarks
@@ -695,7 +655,7 @@ void ReceiverPanel::BuildUiRx2() {
     connect(_mainWindow->_vfoDisplay2, &VfoDisplayWidget::FrequencyChangeRequested, _mainWindow, &MainWindow::OnVfoDigitStepRequested2);
 
     _mainWindow->_frequencyEdit2 = new QLineEdit("14.074", this);
-    _mainWindow->_frequencyEdit2->setValidator(new QDoubleValidator(0.0, 60.0, 6, _mainWindow->_frequencyEdit2));
+    _mainWindow->_frequencyEdit2->setValidator(new QDoubleValidator(0.0, hl2::gui::HighestFrequencyMhzFor(QSettings().value("radio/type", 0).toInt()), 6, _mainWindow->_frequencyEdit2));
     _mainWindow->_frequencyEdit2->setEnabled(false);
     connect(_mainWindow->_frequencyEdit2, &QLineEdit::editingFinished, _mainWindow, &MainWindow::OnFrequencyEditingFinished2);
     connect(_mainWindow->_frequencyEdit2, &QLineEdit::textChanged, _mainWindow->_vfoDisplay2, [this](const QString& text) {
@@ -791,7 +751,8 @@ void ReceiverPanel::BuildUiRx2() {
 
     _mainWindow->_bandCombo2 = new QComboBox(this);
     for (const auto& band : kBands) _mainWindow->_bandCombo2->addItem(band.Name);
-    for (int i = static_cast<int>(kBands.size()); BandForComboIndex(i); ++i) _mainWindow->_bandCombo2->addItem("SW " + BandForComboIndex(i)->Name);
+    for (int i = static_cast<int>(kBands.size()); i < FirstVhfComboIndex(); ++i) _mainWindow->_bandCombo2->addItem("SW " + BandForComboIndex(i)->Name);
+    for (const auto& band : kVhfBands) _mainWindow->_bandCombo2->addItem(band.Name);
     _mainWindow->_bandCombo2->setCurrentIndex(5); // 20m - matches RX1's own default
     _mainWindow->_bandCombo2->setEnabled(false);
     connect(_mainWindow->_bandCombo2, &QComboBox::currentIndexChanged, _mainWindow, &MainWindow::OnBandSelected2);

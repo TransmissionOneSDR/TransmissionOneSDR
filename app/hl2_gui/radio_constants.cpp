@@ -476,13 +476,32 @@ const std::array<Band, 14> kSwlBands = {{
     {"11m", 25'670'000, 26'100'000, 25'900'000},
 }};
 
+const std::array<Band, 5> kVhfBands = {{
+    {"6m", 50'000'000, 52'000'000, 50'150'000, 1000.0},
+    {"4m", 70'000'000, 70'500'000, 70'450'000, 5000.0},
+    {"2m", 144'000'000, 146'000'000, 145'500'000, 5000.0},
+    {"70cm", 430'000'000, 440'000'000, 433'500'000, 5000.0},
+    {"PMR446", 446'000'000, 446'200'000, 446'006'250, 0.0},   // channel 1; 12.5 kHz channels, so the tuning step is left alone
+}};
+
+int FirstVhfComboIndex() { return static_cast<int>(kBands.size() + kSwlBands.size() - 1); }
+
+int VhfComboIndexForFreq(uint32_t hz) {
+    for (size_t i = 0; i < kVhfBands.size(); ++i) {
+        if (hz >= kVhfBands[i].LowHz && hz <= kVhfBands[i].HighHz) return FirstVhfComboIndex() + static_cast<int>(i);
+    }
+    return -1;
+}
+
 const Band* BandForComboIndex(int index) {
     if (index < 0) return nullptr;
     const auto i = static_cast<size_t>(index);
     if (i < kBands.size()) return &kBands[i];
     // kSwlBands[0] is L/MW, left out of the dropdown: combo entry kBands.size() is kSwlBands[1].
     const size_t swl = i - kBands.size() + 1;
-    return swl < kSwlBands.size() ? &kSwlBands[swl] : nullptr;
+    if (swl < kSwlBands.size()) return &kSwlBands[swl];
+    const size_t vhf = swl - kSwlBands.size();
+    return vhf < kVhfBands.size() ? &kVhfBands[vhf] : nullptr;
 }
 
 int ShortwaveComboIndexForFreq(uint32_t hz) {

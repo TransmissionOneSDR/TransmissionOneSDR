@@ -96,7 +96,10 @@ public:
     [[nodiscard]] bool IsModern() const { return _modern; }
     // Panels the user has removed from this resolution/orientation's layout (edit mode > panel chips). Signal can't be removed: it holds the
     // Edit Layout button, the only way back into edit mode.
-    [[nodiscard]] bool PanelHidden(TcPanel panel) const { return (_hiddenPanels >> static_cast<int>(panel)) & 1u; }
+    [[nodiscard]] bool PanelHidden(TcPanel panel) const {
+        if (_receiverOnly && (panel == TcPanel::Ptt || panel == TcPanel::Tx || panel == TcPanel::Amp)) return true;   // nothing to transmit with
+        return (_hiddenPanels >> static_cast<int>(panel)) & 1u;
+    }
     void SetPanelHidden(TcPanel panel, bool hidden);
     [[nodiscard]] int GridRows() const { return _portrait ? kTcPortraitRows : kTcLandscapeRows; }
     [[nodiscard]] bool IsEditingLayout() const { return _editingLayout; }
@@ -252,6 +255,7 @@ private:
     std::array<QPushButton*, 2> _rx2Steps{};
     QSlider* _rx2Volume = nullptr;
     QWidget* _txPanel = nullptr;
+    bool _receiverOnly = false;   // the PTT, TX and amplifier panels and Split are put away
     QPushButton* _tuneTxButton = nullptr;
     std::array<QPushButton*, 2> _driveSteps{};
     QLabel* _driveLabel = nullptr;

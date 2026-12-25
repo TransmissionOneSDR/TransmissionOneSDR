@@ -88,6 +88,27 @@ your option) any later version - see [LICENSE](LICENSE). It stands on a lot of o
 - **Matteo Frigo and Steven G. Johnson** - https://www.fftw.org - version 3.3.5 prebuilt Windows binaries in
   `third_party/fftw/` (GNU GPL). WDSP's FFT engine.
 
+### DAB / DAB+ radio
+- **J. van Katwijk** - dab-cmdline, https://github.com/JvanKatwijk/dab-cmdline (commit d29e5cc, GNU GPL 2 or later), in
+  `third_party/dab-cmdline/` unchanged.
+- **FAAD2** (Nero AG and contributors, https://github.com/knik0/faad2, GNU GPL 2 or later) - the AAC decoder for DAB+, built with vcpkg.
+- **rtl_433** (Benjamin Larsson, Christian Zuckschwerdt and contributors, https://github.com/merbanan/rtl_433, commit 1f8aa7c, GPL 2
+  or later) - the wireless sensor detectors and decoders, in `third_party/rtl_433/`. Its GPL-2.0-only web server is not built. One line changed in
+  `pulse_slicer.c` (2026-12-22): a faulty decoder no longer ends the program.
+- **dumpvdl2** (Tomasz Lemiech, https://github.com/szpajder/dumpvdl2, commit 686e87f, GPL 3 or later) - the VDL Mode 2
+  demodulator and frame decoding, ported into `src/hl2/vdl2/decoder.cpp`; the originals used are kept in `third_party/dumpvdl2/`.
+  Its `libfec` (Phil Karn, KA9Q, LGPL) does the error correction; one change in `decode_rs.h` so it builds with MSVC.
+- **DSD** (https://github.com/szechyjs/dsd, commit 59423fa, ISC) - DMR and D-STAR frame decoding, in `third_party/dsd/`. Its GPL-2.0-only
+  D-STAR header decoder is not built.
+- **mbelib** (https://github.com/szechyjs/mbelib, commit 9a04ed5, ISC) - the digital voice codec, in `third_party/mbelib/`. Its authors
+  warn that programs built from it may be covered by patents. A build configured with `HL2_DMR_VOICE=OFF`
+  compiles neither the DMR decoder files nor DSD's DMR files, and decodes D-STAR only.
+
+### USB receivers
+- The RTL-SDR support loads **librtlsdr** (RTL-SDR Blog build, https://github.com/rtlsdrblog/rtl-sdr-blog, GNU GPL) and the optional
+  SDRplay support is a separate program, `t1-sdrplay-helper` (`sdrplay_helper/`, MIT), which loads **SDRplay's API**
+  (https://www.sdrplay.com, their own licence). Neither librtlsdr nor SDRplay's API is shipped with this program.
+
 ### codec2 and RADE (FreeDV)
 - **David Rowe, VK5DGR**, and the FreeDV / codec2 contributors - https://github.com/drowe67/codec2
 - codec2 1.3.0 (GNU LGPL 2.1) is vendored in `third_party/codec2/` and used as a MinGW-built DLL.

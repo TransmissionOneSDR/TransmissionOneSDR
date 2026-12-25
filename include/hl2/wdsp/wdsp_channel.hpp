@@ -123,8 +123,8 @@ void SetNeuralNoiseReductionModelFile(int slot, const std::string& path);
 class RxChannel {
 public:
     /// Makes every RxChannel constructed AFTER this call wait for WDSP's DSP thread to finish each block (WDSP's "block for
-    /// output" mode) instead of returning whatever is ready. Live use must not block, so this is off by default; it exists for
-    /// tests: without it Process() returns silence whenever the DSP thread has not been scheduled yet, which on a loaded
+    /// output" mode) instead of returning whatever is ready. Off by default. The program turns it on for USB receivers, whose
+    /// bursts of samples otherwise break up the audio. Tests use it too: without it Process() returns silence whenever the DSP thread has not been scheduled yet, which on a loaded
     /// machine (tests running in parallel) made output-dependent tests fail at random.
     static void SetBlockForOutputDefault(bool block);
 

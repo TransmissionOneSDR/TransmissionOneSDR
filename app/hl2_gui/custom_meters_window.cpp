@@ -1,4 +1,6 @@
 #include "world_clock.hpp"
+#include "dab_view.hpp"
+#include "dab_eq_panel.hpp"
 #include "custom_meters_window.hpp"
 #include "quick_swr_state.hpp"
 #include "swr_sweep_chart_widget.hpp"
@@ -467,6 +469,8 @@ public:
                 _hamCount = static_cast<int>(names.size());
                 _swl = hooks->shortwaveNames ? hooks->shortwaveNames(_rx) : QStringList();
                 if (!_swl.isEmpty()) names << "SW";   // one button with a menu of the broadcast bands, as on the receiver panel
+                _vhf = hooks->vhfNames && !_swl.isEmpty() ? hooks->vhfNames(_rx) : QStringList();
+                if (!_vhf.isEmpty()) names << "V/UHF";
             } else {
                 names = hooks->modeNames ? hooks->modeNames(_rx) : QStringList();
             }
@@ -475,7 +479,8 @@ public:
         int current = -1;
         if (preview && !names.isEmpty()) current = static_cast<int>((tick / 10) % static_cast<size_t>(names.size()));
         else if (hooks && _kind != 9) current = _kind == 1 ? (hooks->bandCurrent ? hooks->bandCurrent(_rx) : -1) : (hooks->modeCurrent ? hooks->modeCurrent(_rx) : -1);
-        if (!preview && _kind == 1 && !_swl.isEmpty() && current >= _hamCount) current = _hamCount;   // inside a shortwave band: the SW button is lit
+        if (!preview && _kind == 1 && !_swl.isEmpty() && current >= _hamCount)   // inside a shortwave or VHF/UHF band: its menu button is lit
+            current = !_vhf.isEmpty() && current >= _hamCount + static_cast<int>(_swl.size()) ? _hamCount + 1 : _hamCount;
         for (int i = 0; i < static_cast<int>(_buttons.size()); ++i) {
             const QSignalBlocker blocker(_buttons[static_cast<size_t>(i)]);
             // Toggles are each lit on their own (in preview the lit one walks along, like the other rows).
@@ -501,6 +506,18 @@ private:
             connect(b, &QPushButton::clicked, this, [this, i](bool checked) {
                 const HudChoiceHooks* hooks = _hooks ? _hooks() : nullptr;
                 if (!hooks) return;
+                if (_kind == 1 && !_vhf.isEmpty() && i == _hamCount + 1) {   // the VHF button
+                    QMenu menu(this);
+                    for (int k = 0; k < _vhf.size(); ++k) {
+                        menu.addAction(_vhf[k], this, [this, k] {
+                            const HudChoiceHooks* h = _hooks ? _hooks() : nullptr;
+                            if (h && h->bandSelect) h->bandSelect(_rx, _hamCount + static_cast<int>(_swl.size()) + k);
+                        });
+                    }
+                    menu.exec(QCursor::pos());
+                    Refresh(false, 0);
+                    return;
+                }
                 if (_kind == 1 && !_swl.isEmpty() && i == _hamCount) {   // the SW button: pick a broadcast band from its menu
                     QMenu menu(this);
                     for (int j = 0; j < _swl.size(); ++j) {
@@ -576,6 +593,7 @@ private:
     int _buttonW = 60;
     int _hamCount = 0;      // band row: number of ham-band buttons (the SW menu button follows them)
     QStringList _swl;       // shortwave band names for the SW menu (empty = none)
+    QStringList _vhf;       // VHF/UHF band names for the VHF menu
     int _columns = 0, _rows = 0;
     bool _fillDown = false;
     int _rx = 1;
@@ -701,6 +719,14 @@ protected:
     bool event(QEvent* e) override {
         if (e->type() == QEvent::ToolTip && TooltipCatalogEnabled()) {
             auto* help = static_cast<QHelpEvent*>(e);
+            // VFO Favorites: the note is often wider than its column, so hovering over a row shows all of it.
+            if (const int over = RowAt(help->pos()); Editable() && over >= 0) {
+                const auto& cells = _data.rows[static_cast<size_t>(over)].cells;
+                if (!cells.isEmpty() && !cells.back().isEmpty()) {
+                    QToolTip::showText(help->globalPos(), cells.back().toHtmlEscaped(), this);
+                    return true;
+                }
+            }
             const auto rects = ActionRects();
             for (int i = 0; i < static_cast<int>(rects.size()) && i < _actionLabels.size(); ++i) {
                 if (!rects[static_cast<size_t>(i)].contains(help->pos())) continue;
@@ -2979,6 +3005,52 @@ private:
 
 // The Loupedeck CT layout on a HUD (kind 32): a see-through copy of the View > Loupedeck CT Layout drawing, lights and live dial
 // included. Clicks other than on a page button are left to the HUD, so it drags like any other.
+// DAB Radio on a HUD (kind 47): the same board as the window, with its stations clickable.
+class HudDabItem : public HudViewItem {
+public:
+    HudDabItem(const CustomMeterItem& item, std::function<const HudViewHooks*()> hooks, QWidget* parent) : HudViewItem(item, std::move(hooks), parent) {
+        _height = item.heightPx;
+        AddButton("Look", [] { SetDabLook((DabLook() + 1) % DabLookNames().size()); });
+        AddButton("Equaliser", [this] {
+            QSettings().setValue("dab/hudEq", !EqShown());
+            Fit();
+            if (_refit) _refit();
+        });
+        AddButton("EQ look", [] { DabEqPanel::NextStyle(); });
+        AddButton("Start / stop", [] { if (DabBoardLink().startStop) DabBoardLink().startStop(); });
+        AddButton("Open window", [] { if (DabBoardLink().openWindow) DabBoardLink().openWindow(); });
+        auto* both = new QWidget(this);
+        both->setAttribute(Qt::WA_TranslucentBackground);
+        auto* column = new QVBoxLayout(both);
+        column->setContentsMargins(0, 0, 0, 0);
+        column->setSpacing(4);
+        _board = new DabBoard(both);
+        _board->setMinimumSize(160, 120);
+        column->addWidget(_board);
+        _equaliser = new DabEqPanel(true, both);   // along the bottom, as in the window
+        column->addWidget(_equaliser);
+        SetView(both);
+        Fit();
+    }
+    void Style(const QString& family, bool bold, double scale, bool outline, int heightPx) override {
+        HudViewItem::Style(family, bold, scale, outline, heightPx);
+        Fit();
+    }
+    void SetRefitHandler(std::function<void()> refit) { _refit = std::move(refit); }
+
+private:
+    static bool EqShown() { return QSettings().value("dab/hudEq", true).toBool(); }
+    void Fit() {
+        _board->setFixedHeight(_height);
+        _equaliser->setVisible(EqShown());
+        _view->setFixedHeight(_height + (EqShown() ? DabEqPanel::kHudHeight + 4 : 0));
+        updateGeometry();
+    }
+    DabBoard* _board = nullptr;
+    DabEqPanel* _equaliser = nullptr;
+    std::function<void()> _refit;
+};
+
 class HudCtItem : public HudViewItem {
 public:
     HudCtItem(const CustomMeterItem& item, std::function<const HudViewHooks*()> hooks, QWidget* parent) : HudViewItem(item, std::move(hooks), parent) {
@@ -3652,6 +3724,7 @@ const Single singles[] = {
     {"sysmonitor", "CPU and network monitor", 44, 300, 220},
     {"crossneedle", "Cross-needle power and SWR", 45, 300, 360},
     {"swrsweep", "Quick SWR sweep", 46, 160, 420},
+    {"dab", "DAB Radio", 47, 420, 600},
     {"interface", "Audio interface panel", 42, 220, 760},
     {"interfacesolo", "Audio interface panel (Solo)", 43, 220, 520},
 };
@@ -3844,6 +3917,7 @@ void CustomMeterGroupWindow::SetContent(const QString& title, const std::vector<
         }
         if (tabledata::IsViewKind(item.kind)) {   // camera, YouTube chat, PSK Reporter map
             HudViewItem* view = item.kind == 42 || item.kind == 43 ? static_cast<HudViewItem*>(new HudInterfaceItem(item, _viewHooks, [this] { return _display.mode == 2 ? 2 : 1; }, _content))
+                                : item.kind == 47 ? static_cast<HudViewItem*>(new HudDabItem(item, _viewHooks, _content))
                                 : item.kind == 46 ? static_cast<HudViewItem*>(new HudQuickSwrItem(item, _viewHooks, _content))
                                 : item.kind == 45 ? static_cast<HudViewItem*>(new HudCrossNeedleItem(item, _viewHooks, _content))
                                 : item.kind == 44 ? static_cast<HudViewItem*>(new HudSystemMonitorItem(item, _viewHooks, _content))
@@ -3859,6 +3933,11 @@ void CustomMeterGroupWindow::SetContent(const QString& title, const std::vector<
                                 : item.kind == 29 ? static_cast<HudViewItem*>(new HudCameraItem(item, _viewHooks, _content))
                                 : item.kind == 32 ? static_cast<HudViewItem*>(new HudCtItem(item, _viewHooks, _content))
                                                   : static_cast<HudViewItem*>(new HudPageItem(item, _viewHooks, _content));
+            if (auto* dab = dynamic_cast<HudDabItem*>(view)) {
+                dab->SetRefitHandler([this] {
+                    if (_display.mode != 0) QTimer::singleShot(0, this, [this] { FitHud(); });   // the equaliser shown or put away
+                });
+            }
             if (auto* meters = dynamic_cast<HudEffectMetersItem*>(view)) {
                 meters->SetRefitHandler([this] {
                     if (_display.mode != 0) QTimer::singleShot(0, this, [this] { FitHud(); });   // fewer or more meters: fit the HUD to them
@@ -5000,6 +5079,7 @@ CustomMetersPanel::CustomMetersPanel(MainWindow* mainWindow, QWidget* parent) : 
         sub->addAction(tabledata::WindowKindName(44), this, [this] { AddViewItem(44); });
         sub->addAction(tabledata::WindowKindName(45), this, [this] { AddViewItem(45); });
         sub->addAction(tabledata::WindowKindName(46), this, [this] { AddViewItem(46); });
+        sub->addAction(tabledata::WindowKindName(47), this, [this] { AddViewItem(47); });
     }
 
     auto* columns = new QHBoxLayout();
@@ -6110,7 +6190,7 @@ void CustomMetersPanel::AddViewItem(int kind) {
     CustomMeterItem item;
     item.kind = kind;
     item.title = tabledata::WindowKindName(kind);
-    item.heightPx = kind == 29 ? 240 : kind == 41 ? kEffectMetersHudHeight : kind == 42 || kind == 43 ? InterfacePanel::kHeight : kind == 30 || kind == 32 ? 420 : 380;
+    item.heightPx = kind == 29 ? 240 : kind == 41 ? kEffectMetersHudHeight : kind == 42 || kind == 43 ? InterfacePanel::kHeight : kind == 30 || kind == 32 || kind == 47 ? 420 : 380;
     PlaceNewItem(item);
     Save();
     Rebuild();

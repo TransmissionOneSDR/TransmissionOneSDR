@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <array>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -11,6 +13,9 @@
 
 #include "hl2/protocol/radio_session.hpp"
 #include "hl2/protocol2/p2_resampler.hpp"
+#include "hl2/helper/client.hpp"
+#include "hl2/helper/receivers.hpp"
+#include "hl2/sdrplay/receiver.hpp"
 #include "hl2/protocol2/p2_session.hpp"
 
 // The one thing MainWindow talks to as "the radio" (2026-10-22). For the Hermes Lite 2 it forwards every call,
@@ -29,15 +34,33 @@ public:
     static std::unique_ptr<RadioLink> ForStandardProtocol1(std::unique_ptr<hl2::protocol::RadioSession> session);
     static std::unique_ptr<RadioLink> ForProtocol2(std::unique_ptr<hl2::protocol2::Session> session, int ddcCount, int rateKsps = 192);
 
+    /// An RX-888 on USB (receive only). Open() must already have succeeded.
+    static std::unique_ptr<RadioLink> ForRx888(std::unique_ptr<hl2::helper::Rx888Receiver> receiver);
+
+    /// An RTL-SDR dongle (receive only, one receiver). Open() must already have succeeded.
+    static std::unique_ptr<RadioLink> ForRtlSdr(std::unique_ptr<hl2::helper::RtlSdrReceiver> receiver);
+
+    /// An SDRplay RSP (receive only, one receiver). Open() must already have succeeded.
+    static std::unique_ptr<RadioLink> ForSdrPlay(std::unique_ptr<hl2::sdrplay::Receiver> receiver);
+
+    /// SDRplay only: the wide view. TakeWideView is true when a frame has arrived since the last call.
+    void SetWideView(bool on);
+    [[nodiscard]] bool TakeWideView(double& centreHz, double& spanHz, std::vector<float>& db);
+
     ~RadioLink();   // stops a Protocol 2 session first: its receive thread calls back into members declared after it
     [[nodiscard]] bool IsProtocol2() const noexcept { return _p2 != nullptr; }
+    [[nodiscard]] bool IsRx888() const noexcept { return _rx888 != nullptr; }
+    [[nodiscard]] bool IsRtlSdr() const noexcept { return _rtl != nullptr; }
+    [[nodiscard]] bool IsSdrPlay() const noexcept { return _sdrplay != nullptr; }
+    /// A receiver on this PC's USB, not a radio on the network.
+    [[nodiscard]] bool IsUsbReceiver() const noexcept { return IsRx888() || IsRtlSdr() || IsSdrPlay(); }
     [[nodiscard]] bool IsStandardProtocol1() const noexcept { return _standardP1; }
     /// Packets lost on the way from the radio; empty for a Protocol 2 radio, which is not counted.
     [[nodiscard]] std::optional<std::uint64_t> LostPackets() const noexcept {
         return _hl2 ? std::optional<std::uint64_t>(_hl2->LostPackets()) : std::nullopt;
     }
     /// True for a radio this program only listens to (a standard Protocol 1 ANAN, or a Protocol 2 radio without "Allow transmit").
-    [[nodiscard]] bool IsReceiveOnly() const noexcept { return _standardP1 || (_p2 != nullptr && !_p2->TransmitAllowed()); }
+    [[nodiscard]] bool IsReceiveOnly() const noexcept { return _standardP1 || IsUsbReceiver() || (_p2 != nullptr && !_p2->TransmitAllowed()); }
 
     // --- forwarded to the Hermes Lite 2 session; no-ops (or the Protocol 2 equivalent) on a Protocol 2 radio ---
     void SetReceiverFrequency(int receiverIndex, uint32_t hz);
@@ -50,15 +73,16 @@ public:
     void SetPureSignalFeedback(bool on);
     void SetTxLnaGain(bool enable, int gainValue);   // HL2 only: hardware-managed LNA gain during transmit (PureSignal feedback level)
     [[nodiscard]] bool Transmitting() const noexcept { return (_hl2 && _hl2->Transmitting()) || (_p2 && _p2->Keyed()); }
-    [[nodiscard]] bool SupportsPureSignalCheck() const noexcept { return _p2 == nullptr && !_standardP1; }
+    [[nodiscard]] bool SupportsPureSignalCheck() const noexcept { return _p2 == nullptr && !IsUsbReceiver() && !_standardP1; }
     void SetRxGainFullRange(int gainValue);
     void SendI2C(int bus, bool isRead, bool stopCondition, int deviceAddress, int controlByte, int dataByte);
     void SetAntennaAndPaState(bool paEnabled, int driveLevel = 0);
     void SetTxLatencyAndPttHang(int txLatencyMs, int pttHangMs);
     void SetCwSetup(bool enabled, int sidetoneLevel, int rfDelayMs, int hangMs, int sidetoneHz, int speedWpm, int weight);
-    /// False when a Protocol 2 radio refused to go on the air (TxError() says why). Other radios always true.
+    /// False when the radio did not go on the air (TxError() says why): a frequency it does not cover, or a Protocol 2 radio that refused.
     bool StartTx(bool paEnabled = true, int driveLevel = 0);
     [[nodiscard]] const std::string& TxError() const noexcept { return _p2TxError; }
+    [[nodiscard]] bool TxFrequencyCovered() const noexcept;
     /// True once after a Protocol 2 radio unkeyed by itself.
     [[nodiscard]] bool TakeTransmitDropped() { return _p2 && _p2->TakeTransmitDropped(); }
     void StopTx();
@@ -80,6 +104,14 @@ private:
 
     std::unique_ptr<hl2::protocol::RadioSession> _hl2;
     std::unique_ptr<hl2::protocol2::Session> _p2;
+    std::unique_ptr<hl2::helper::Rx888Receiver> _rx888;
+    std::unique_ptr<hl2::helper::RtlSdrReceiver> _rtl;
+    std::unique_ptr<hl2::sdrplay::Receiver> _sdrplay;
+    std::mutex _wideMutex;   // the four below: the wide view's latest frame, from the receiver's reading thread
+    double _wideCentreHz = 0.0, _wideSpanHz = 0.0;
+    std::vector<float> _wideDb;
+    bool _wideFresh = false;
+    int _rx888Count = 1;
     bool _standardP1 = false;
     int _p2DdcCount = 1;
     int _p2RateKsps = 192;
@@ -87,6 +119,7 @@ private:
     hl2::protocol2::InterpolatingResampler _p2TxUp{4};          // the app makes 48 kHz, the radio takes 192 kHz
     std::vector<hl2::protocol2::IqSampleF> _p2TxIn, _p2TxOut;
     std::string _p2TxError;
+    std::atomic<uint32_t> _txHz{0};   // the last transmit frequency asked for, covered or not
     int _gainBaseline = 31;
     hl2::protocol::RadioSession::ForwardPowerCallback _p2ForwardPower;
     hl2::protocol::RadioSession::ReflectedPowerCallback _p2ReflectedPower;
@@ -110,6 +143,44 @@ struct Protocol2Choice {
     int txDriveLimit = 10;      // radio/p2TxDriveLimit, percent of the radio's full drive
     static Protocol2Choice FromSettings();
 };
+
+/// Settings > Radio Options > Radio type 4.
+constexpr int kRadioTypeRx888 = 4;
+
+/// Finds and opens an RX-888 (loading its firmware if needed). Like ConnectProtocol2, the returned info only lets the connect flow carry on.
+[[nodiscard]] std::optional<hl2::protocol::HermesLite2Info> ConnectRx888(std::unique_ptr<RadioLink>& link, std::string& error);
+
+/// Settings > Radio Options > Radio type 5.
+constexpr int kRadioTypeRtlSdr = 5;
+
+/// Starts the RTL-SDR helper, which loads rtlsdr.dll and opens the first dongle.
+[[nodiscard]] std::optional<hl2::protocol::HermesLite2Info> ConnectRtlSdr(std::unique_ptr<RadioLink>& link, std::string& error);
+
+/// Settings > Radio Options > Radio type 6.
+constexpr int kRadioTypeSdrPlay = 6;
+
+/// The highest frequency the display and the entry boxes take for a radio type: 60 MHz, or a VHF/UHF receiver's own top.
+[[nodiscard]] constexpr bool IsReceiverRadioType(int radioType) noexcept {
+    return radioType == kRadioTypeRx888 || radioType == kRadioTypeRtlSdr || radioType == kRadioTypeSdrPlay;
+}
+[[nodiscard]] constexpr double HighestFrequencyMhzFor(int radioType) noexcept {
+    return radioType == kRadioTypeRtlSdr ? 1766.0 : (radioType == kRadioTypeSdrPlay ? 2000.0 : 60.0);
+}
+
+/// Opens the first SDRplay RSP through SDRplay's installed API.
+[[nodiscard]] std::optional<hl2::protocol::HermesLite2Info> ConnectSdrPlay(std::unique_ptr<RadioLink>& link, std::string& error);
+
+/// The receiver-only radios need their helper program, which the installer adds only when ticked. True for every other radio type.
+[[nodiscard]] inline bool ReceiverInstalled(int radioType) {
+    const auto present = [](const wchar_t* folder, const wchar_t* exe) {
+        std::error_code error;
+        return std::filesystem::exists(hl2::helper::PathBesideProgram(folder, exe), error);
+    };
+    if (radioType == kRadioTypeRx888) return present(L"rx888", L"t1-rx888-helper.exe");
+    if (radioType == kRadioTypeRtlSdr) return present(L"rtlsdr", L"t1-rtlsdr-helper.exe");
+    if (radioType == kRadioTypeSdrPlay) return present(L"sdrplay", L"t1-sdrplay-helper.exe");
+    return true;
+}
 
 /// Finds a Protocol 2 radio and prepares (does not start) a link to it. The returned HermesLite2Info carries the
 /// reply's identity (MAC, board type, firmware, address, adapter) so the existing connect flow can show it; `error`

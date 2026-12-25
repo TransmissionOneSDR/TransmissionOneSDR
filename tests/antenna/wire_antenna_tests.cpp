@@ -291,3 +291,84 @@ TEST_CASE("Other bands: which ones a wire antenna also covers, and what to add f
     in.type = AntennaType::Yagi3;
     for (const auto& b : OtherBands(in)) CHECK(b.use == BandUse::Addition);
 }
+
+TEST_CASE("VHF and UHF designs give sensible dimensions", "[antenna]") {
+    DesignInput in;
+    in.wireDiameterMm = 3.0;
+    in.heightM = 8.0;
+    in.frequencyMhz = 145.0;
+    in.type = AntennaType::Dipole;
+    CHECK_THAT(ComputeDesign(in).totalWireM, WithinAbs(0.976, 0.01));   // half wave on 2 m, shortened for thickness
+    in.type = AntennaType::JPole;
+    const Design jpole = ComputeDesign(in);
+    CHECK_THAT(jpole.legM, WithinAbs(1.48, 0.03));
+    CHECK_THAT(jpole.dimensions[1].metres, WithinAbs(0.49, 0.02));
+    CHECK(jpole.swrAtDesign < 1.05);
+    in.frequencyMhz = 433.0;
+    in.type = AntennaType::QuarterWaveVertical;
+    CHECK_THAT(ComputeDesign(in).legM, WithinAbs(0.162, 0.005));
+    in.frequencyMhz = 70.2;
+    in.type = AntennaType::Yagi3;
+    const Design yagi = ComputeDesign(in);
+    CHECK(yagi.dimensions[0].metres > yagi.dimensions[1].metres);
+    CHECK(yagi.dimensions[1].metres > yagi.dimensions[2].metres);
+}
+
+TEST_CASE("Thickness changes nothing on HF", "[antenna]") {
+    DesignInput in;
+    in.frequencyMhz = 50.2;
+    in.wireDiameterMm = 25.0;
+    CHECK_THAT(ComputeDesign(in).totalWireM, WithinAbs(299.792458 / 50.2 / 2.0 * 0.95, 1e-9));
+}
+
+TEST_CASE("Other bands for VHF designs are the VHF and UHF ones", "[antenna]") {
+    DesignInput in;
+    in.frequencyMhz = 145.0;
+    in.type = AntennaType::JPole;
+    bool seventy = false;
+    for (const auto& b : OtherBands(in)) {
+        CHECK(b.band != "40 m");
+        if (b.band == "70 cm") seventy = b.use != BandUse::Addition;
+    }
+    CHECK(seventy);
+    in.frequencyMhz = 7.1;
+    in.type = AntennaType::Dipole;
+    for (const auto& b : OtherBands(in)) CHECK(b.band != "2 m");
+}
+
+TEST_CASE("Trim advice at VHF is in millimetres", "[antenna]") {
+    DesignInput in;
+    in.frequencyMhz = 145.0;
+    CHECK(TrimAdvice(in, 141.0).find(" mm ") != std::string::npos);
+}
+
+TEST_CASE("J-pole trim advice scales both elements", "[antenna]") {
+    DesignInput in;
+    in.type = AntennaType::JPole;
+    in.frequencyMhz = 145.0;
+    const std::string advice = TrimAdvice(in, 141.0);
+    CHECK(advice.find("stub") != std::string::npos);
+    CHECK(advice.find("each end") == std::string::npos);
+}
+
+TEST_CASE("The vertical VHF designs give sensible dimensions", "[antenna]") {
+    DesignInput in;
+    in.frequencyMhz = 145.0;
+    in.wireDiameterMm = 3.0;
+    in.type = AntennaType::VerticalDipole;
+    CHECK_THAT(ComputeDesign(in).totalWireM, WithinAbs(0.976, 0.01));
+    in.type = AntennaType::GroundPlane;
+    const Design plane = ComputeDesign(in);
+    CHECK_THAT(plane.legM, WithinAbs(0.485, 0.01));
+    CHECK(plane.dimensions[0].metres > plane.legM);
+    CHECK(plane.swrAtDesign < 1.05);
+    in.type = AntennaType::FiveEighthWave;
+    const Design five = ComputeDesign(in);
+    CHECK_THAT(five.legM, WithinAbs(1.22, 0.02));
+    CHECK(five.notes.find("0.19 uH") != std::string::npos);
+    in.type = AntennaType::SlimJim;
+    const Design slim = ComputeDesign(in);
+    CHECK_THAT(slim.legM, WithinAbs(1.48, 0.03));
+    CHECK(TrimAdvice(in, 141.0).find("loop") != std::string::npos);
+    CHECK_FALSE(IsBeam(AntennaType::SlimJim));
+}

@@ -8,7 +8,7 @@
 using namespace hl2::gui;
 
 TEST_CASE("Window layout and HUD settings are told apart from everything else", "[gui][windowreset]") {
-    for (const char* key : {"mainWindow/geometry", "mainWindow/dockState", "rxMetersWindow/pos", "rxMetersWindow/width", "heardWindow/shown",
+    for (const char* key : {"mainWindow/geometry", "mainWindow/dockState", "rxMetersWindow/pos", "rxMetersWindow/width", "txMicWizardWindow/height", "heardWindow/shown",
                             "youtubeChat/geometry", "qslViewer/geometry", "txMetersWindow/spectrumFloating", "txMetersWindow/spectrumPanelGeometry",
                             "customMeters/layout", "customMeters/groupHudPos/abc", "customMetersWindow/appearanceOpen", "gui/autoOpen_Rotator",
                             "gui/spectrumWaterfallSplitter", "gui/rx1ControlsOnSpectrum", "logo/x"}) {

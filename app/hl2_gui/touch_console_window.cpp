@@ -42,6 +42,7 @@
 #include "theme.hpp"
 #include "touch_console_icons.hpp"
 #include "touch_console_tiles.hpp"
+#include "radio_link.hpp"
 #include "tuning_dial_window.hpp"
 #include "button_icons.hpp"
 #include "window_placement.hpp"
@@ -124,7 +125,7 @@ const char* PanelDisplayName(TcPanel panel, bool modern) {
 template <class Slots>
 QString FavoriteSignature(const Slots& favorites) {
     QString signature;
-    for (const auto& favorite : favorites) signature += QString::number(favorite.FrequencyMhz, 'f', 6) + "|" + favorite.Notes + ";";
+    for (const auto& favorite : favorites) signature += QString::number(favorite.FrequencyMhz, 'f', 6) + "|" + favorite.Notes + "|" + QString::number(favorite.ToMhz, 'f', 6) + ";";
     return signature;
 }
 
@@ -810,7 +811,7 @@ void TouchConsoleWindow::ApplyOptionalHardware() {
     const bool antenna = hl2::gui::OptionalDeviceEnabled(hl2::gui::OptionalDevice::AntennaSwitch);
     const bool amplifier = hl2::gui::OptionalDeviceEnabled(hl2::gui::OptionalDevice::Amplifier);
     if (_antennaBox) _antennaBox->setVisible(antenna && !(_modern && PanelHidden(TcPanel::Antenna)));
-    if (_ampBox) _ampBox->setVisible(amplifier && !(_modern && PanelHidden(TcPanel::Amp)));
+    if (_ampBox) _ampBox->setVisible(amplifier && !_receiverOnly && !(_modern && PanelHidden(TcPanel::Amp)));
     if (_hwPanel) _hwPanel->setVisible(!_modern && (antenna || amplifier) && !PanelHidden(TcPanel::Hw));
     // Modern look: hardware added or taken away changes who gets its space.
     const int fitted = (antenna ? 1 : 0) | (amplifier ? 2 : 0);
@@ -1454,7 +1455,8 @@ void TouchConsoleWindow::RefreshFavoriteTiles() {
     for (size_t i = 0; i < favorites.size() && shown < kFavoriteTileCount; i++) {
         if (favorites[i].FrequencyMhz <= 0.0) continue; // empty slot - nothing useful to show on a touch tile
         // MHz only, mode omitted - keeps the tile text short/tappable.
-        const QString mhzText = QString::number(favorites[i].FrequencyMhz, 'f', 3);
+        const QString mhzText = QString::number(favorites[i].FrequencyMhz, 'f', 3) +
+                                (favorites[i].ToMhz > 0.0 ? "-" + QString::number(favorites[i].ToMhz, 'f', 3) : QString());
         // Long notes are shortened so they stay inside the tile; the tooltip has them in full.
         const QString notes = favorites[i].Notes.size() > 24 ? favorites[i].Notes.left(22).trimmed() + QChar(0x2026) : favorites[i].Notes;
         auto* tile = MakeTile(notes.isEmpty() ? mhzText : notes + QChar('\n') + mhzText, _favoritesContainer);   // a favourite with notes shows them above the frequency
@@ -1603,6 +1605,14 @@ void TouchConsoleWindow::ReleaseTransmitIfHeld() {
 // ---- Refresh ---------------------------------------------------------------------------------------------------
 
 void TouchConsoleWindow::OnRefreshTimerTick() {
+    // No transmit panels while a receiver-only radio is chosen; only a change is applied, so hidden panels stay as the user left them.
+    const bool receiver = IsReceiverRadioType(QSettings().value("radio/type", 0).toInt());
+    if (receiver != _receiverOnly) {
+        _receiverOnly = receiver;
+        ApplyLayout(false);
+        ApplyOptionalHardware();
+        if (_splitButton) _splitButton->setVisible(!receiver);
+    }
     // Something else ended our transmission (a safety trip, the main window): forget that we hold it, so a later latch timeout cannot
     // unkey a transmission that someone else started in the meantime.
     if (_weKeyed && !_mainWindow->IsPttEngaged()) {

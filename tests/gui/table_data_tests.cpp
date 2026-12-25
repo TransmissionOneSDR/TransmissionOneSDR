@@ -85,6 +85,12 @@ TEST_CASE("Favourite cells show the slot number and six decimals", "[gui][tables
     const auto cells = FavoriteCells(2, fav, "USB");
     CHECK(cells == QStringList({"3", "7.074000", "USB", "40m FT8"}));
     CHECK(FormatFavoriteFrequency(0.0).isEmpty());
+    fav.FrequencyMhz = 144.0;
+    fav.ToMhz = 146.0;   // a scan range shows both ends
+    CHECK(FavoriteFrequencyText(fav) == "144-146");
+    CHECK(ScanRangeNote(144.0, 146.0, 12.5) == "2 m amateur, 12.5 kHz");
+    CHECK(BandNameFor(446.1) == "PMR446");
+    CHECK(BandNameFor(300.0) == "Other");
 }
 
 TEST_CASE("A HUD list's column choice is resolved against the real columns", "[gui][tables]") {
@@ -148,7 +154,7 @@ TEST_CASE("HUD item kinds are told apart", "[gui][tables]") {
         CHECK_FALSE(IsListKind(kind));
         CHECK_FALSE(WindowKindName(kind).isEmpty());
     }
-    CHECK_FALSE(IsKnownKind(47));
+    CHECK_FALSE(IsKnownKind(48));
     CHECK_FALSE(IsVoiceKeyerKind(17));
     CHECK_FALSE(IsListKind(18));
     CHECK_FALSE(IsListKind(20));

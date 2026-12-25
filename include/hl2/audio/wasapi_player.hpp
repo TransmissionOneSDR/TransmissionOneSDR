@@ -125,6 +125,9 @@ public:
     /// Keeps this output in step with the audio fed to it (clock_matcher.hpp): about 80 ms is held back as a cushion and
     /// played very slightly fast or slow. Mono outputs only; ignored for Direct I/Q. Call before audio starts flowing.
     void SetClockMatching(bool on);
+    /// For a source that delivers in bursts (DAB): holds back this much audio before playing, builds it up again after running
+    /// dry, and keeps in step with it. Mono or stereo. Call before audio starts flowing.
+    void SetCushion(double seconds);
 
     enum class ChannelRoute { Both, LeftOnly, RightOnly };
     void SetChannelRoute(ChannelRoute route) noexcept { _channelRoute.store(route); }

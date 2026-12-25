@@ -1,8 +1,11 @@
 #include "radio_link.hpp"
 
+#include "tx_limits.hpp"
+
 #include <algorithm>
 
 #include <QSettings>
+#include <QtGlobal>
 
 #include "hl2/protocol/metis_discovery.hpp"
 #include "hl2/protocol2/p2_discovery.hpp"
@@ -12,8 +15,56 @@ namespace hl2::gui {
 
 using hl2::protocol::IqSample;
 
+namespace {
+// The USB receivers give I/Q the textbook way round (a signal above the tuned frequency turns forwards); the rest of the app takes it the
+// way the Hermes Lite 2 sends it, which is the other way. Without this, upper and lower sideband are swapped (seen on an RSP1A, 2026-12-22).
+[[nodiscard]] IqSample FromUsbReceiver(const hl2::protocol2::IqSampleF& s) { return {s.i, -s.q}; }
+}  // namespace
+
+void RadioLink::SetWideView(bool on) {
+    if (_sdrplay) _sdrplay->SetWideView(on);
+}
+
+bool RadioLink::TakeWideView(double& centreHz, double& spanHz, std::vector<float>& db) {
+    std::lock_guard lock(_wideMutex);
+    if (!_wideFresh) return false;
+    _wideFresh = false;
+    centreHz = _wideCentreHz;
+    spanHz = _wideSpanHz;
+    db = _wideDb;
+    return true;
+}
+
 RadioLink::~RadioLink() {
     if (_p2) _p2->Stop();
+    if (_rx888) _rx888->Stop();
+    if (_rtl) _rtl->Stop();
+    if (_sdrplay) _sdrplay->Stop();
+}
+
+std::unique_ptr<RadioLink> RadioLink::ForSdrPlay(std::unique_ptr<hl2::sdrplay::Receiver> receiver) {
+    std::unique_ptr<RadioLink> link(new RadioLink());
+    link->_sdrplay = std::move(receiver);
+    link->_sdrplay->OnWideSpectrum([raw = link.get()](double centreHz, double spanHz, const std::vector<float>& db) {
+        std::lock_guard lock(raw->_wideMutex);
+        raw->_wideCentreHz = centreHz;
+        raw->_wideSpanHz = spanHz;
+        raw->_wideDb = db;
+        raw->_wideFresh = true;
+    });
+    return link;
+}
+
+std::unique_ptr<RadioLink> RadioLink::ForRtlSdr(std::unique_ptr<hl2::helper::RtlSdrReceiver> receiver) {
+    std::unique_ptr<RadioLink> link(new RadioLink());
+    link->_rtl = std::move(receiver);
+    return link;
+}
+
+std::unique_ptr<RadioLink> RadioLink::ForRx888(std::unique_ptr<hl2::helper::Rx888Receiver> receiver) {
+    std::unique_ptr<RadioLink> link(new RadioLink());
+    link->_rx888 = std::move(receiver);
+    return link;
 }
 
 std::unique_ptr<RadioLink> RadioLink::ForHl2(std::unique_ptr<hl2::protocol::RadioSession> session) {
@@ -42,8 +93,17 @@ std::unique_ptr<RadioLink> RadioLink::ForProtocol2(std::unique_ptr<hl2::protocol
 void RadioLink::SetReceiverFrequency(int receiverIndex, uint32_t hz) {
     if (_hl2) _hl2->SetReceiverFrequency(receiverIndex, hz);
     else if (_p2 && receiverIndex >= 1 && receiverIndex <= 2) _p2->SetDdcFrequencyHz(receiverIndex - 1, static_cast<double>(hz));
+    else if (_rx888) _rx888->SetFrequencyHz(receiverIndex - 1, static_cast<double>(hz));
+    else if (_rtl && receiverIndex == 1) _rtl->SetFrequencyHz(hz);
+    else if (_sdrplay && receiverIndex == 1) _sdrplay->SetFrequencyHz(hz);
+}
+bool RadioLink::TxFrequencyCovered() const noexcept {
+    return hl2::gui::TxFrequencyAllowed(_txHz.load(), _p2 ? hl2::gui::kProtocol2HighestTxHz : hl2::gui::kHl2HighestTxHz);
 }
 void RadioLink::SetTxFrequency(uint32_t hz) {
+    _txHz.store(hz);
+    // A frequency the radio does not cover is never sent to it: it keeps the last one it can use, and StartTx refuses.
+    if (!TxFrequencyCovered()) return;
     if (_hl2) _hl2->SetTxFrequency(hz);
     else if (_p2) _p2->SetTxFrequencyHz(static_cast<double>(hz));
 }
@@ -60,6 +120,9 @@ void RadioLink::SetRxGainFullRange(int gainValue) {
     if (_hl2 && _standardP1) _hl2->SetStandardStepAttenuator(std::clamp(_gainBaseline - gainValue, 0, 31));   // the ANAN's own 0-31 dB step attenuator
     else if (_hl2) _hl2->SetRxGainFullRange(gainValue);
     else if (_p2) _p2->SetStepAttenuatorDb(0, std::clamp(_gainBaseline - gainValue, 0, 31));   // the radio's 0-31 dB step attenuator in front of the ADC
+    else if (_rx888) _rx888->SetAttenuationDb(_gainBaseline - gainValue);
+    else if (_rtl) _rtl->SetAttenuationDb(_gainBaseline - gainValue);
+    else if (_sdrplay) _sdrplay->SetAttenuationDb(_gainBaseline - gainValue);
 }
 void RadioLink::SendI2C(int bus, bool isRead, bool stopCondition, int deviceAddress, int controlByte, int dataByte) {
     if (_hl2) _hl2->SendI2C(bus, isRead, stopCondition, deviceAddress, controlByte, dataByte);
@@ -73,6 +136,11 @@ void RadioLink::SetCwSetup(bool enabled, int sidetoneLevel, int rfDelayMs, int h
     if (_hl2) _hl2->SetCwSetup(enabled, sidetoneLevel, rfDelayMs, hangMs, sidetoneHz, speedWpm, weight);
 }
 bool RadioLink::StartTx(bool paEnabled, int driveLevel) {
+    _p2TxError.clear();
+    if (!IsUsbReceiver() && !TxFrequencyCovered()) {
+        _p2TxError = "this radio does not transmit on " + std::to_string(_txHz.load() / 1000) + " kHz";
+        return false;
+    }
     if (_hl2 && !_standardP1) _hl2->StartTx(paEnabled, driveLevel);
     else if (_p2) {
         {
@@ -82,7 +150,7 @@ bool RadioLink::StartTx(bool paEnabled, int driveLevel) {
         _p2TxError.clear();
         return _p2->Key(driveLevel, paEnabled, &_p2TxError);
     }
-    return true;
+    return !IsUsbReceiver();
 }
 void RadioLink::StopTx() {
     if (_hl2) _hl2->StopTx();
@@ -117,12 +185,63 @@ void RadioLink::StopReceiving() {
     } else if (_p2) {
         _p2->Stop();
         _p2Started = false;
+    } else if (_rx888) {
+        _rx888->Stop();
+    } else if (_rtl) {
+        _rtl->Stop();
+    } else if (_sdrplay) {
+        _sdrplay->Stop();
     }
 }
 
 void RadioLink::StartReceiving(int receiverCount, hl2::protocol::RadioSession::MultiReceiverSamplesCallback onSamplesPerReceiver) {
     if (_hl2) {
         _hl2->StartReceiving(receiverCount, std::move(onSamplesPerReceiver));
+        return;
+    }
+    if (_rx888) {
+        _rx888Count = std::clamp(receiverCount, 1, 2);
+        _rx888->OnOverloadChanged([this](bool overload) {
+            if (_p2AdcOverload) _p2AdcOverload(overload);
+        });
+        std::string error;
+        const bool started = _rx888->Start(_rx888Count, [cb = std::move(onSamplesPerReceiver)](const hl2::rx888::Pipeline::Batch& in) {
+            std::vector<std::vector<IqSample>> batch(in.size());
+            for (size_t r = 0; r < in.size(); ++r) {
+                batch[r].reserve(in[r].size());
+                for (const auto& s : in[r]) batch[r].push_back(FromUsbReceiver(s));
+            }
+            cb(batch);
+        }, &error);
+        if (!started) qWarning("RX-888: %s", error.c_str());
+        return;
+    }
+    if (_sdrplay) {
+        _sdrplay->OnOverloadChanged([this](bool overload) {
+            if (_p2AdcOverload) _p2AdcOverload(overload);
+        });
+        std::string error;
+        const bool started = _sdrplay->Start([cb = std::move(onSamplesPerReceiver)](const std::vector<hl2::protocol2::IqSampleF>& in) {
+            std::vector<std::vector<IqSample>> batch(1);
+            batch[0].reserve(in.size());
+            for (const auto& s : in) batch[0].push_back(FromUsbReceiver(s));
+            cb(batch);
+        }, &error);
+        if (!started) qWarning("SDRplay: %s", error.c_str());
+        return;
+    }
+    if (_rtl) {
+        _rtl->OnOverloadChanged([this](bool overload) {
+            if (_p2AdcOverload) _p2AdcOverload(overload);
+        });
+        std::string error;
+        const bool started = _rtl->Start([cb = std::move(onSamplesPerReceiver)](const std::vector<hl2::protocol2::IqSampleF>& in) {
+            std::vector<std::vector<IqSample>> batch(1);
+            batch[0].reserve(in.size());
+            for (const auto& s : in) batch[0].push_back(FromUsbReceiver(s));
+            cb(batch);
+        }, &error);
+        if (!started) qWarning("RTL-SDR: %s", error.c_str());
         return;
     }
     if (!_p2) return;
@@ -185,6 +304,48 @@ void RadioLink::OnAdcOverloadChanged(hl2::protocol::RadioSession::AdcOverloadCal
 }
 void RadioLink::OnHardwarePttChanged(hl2::protocol::RadioSession::HardwarePttCallback cb) { if (_hl2 && !_standardP1) _hl2->OnHardwarePttChanged(std::move(cb)); }
 void RadioLink::OnI2CResponseReceived(hl2::protocol::RadioSession::I2CResponseCallback cb) { if (_hl2) _hl2->OnI2CResponseReceived(std::move(cb)); }
+
+std::optional<hl2::protocol::HermesLite2Info> ConnectRx888(std::unique_ptr<RadioLink>& link, std::string& error) {
+    const QSettings settings;
+    hl2::rx888::Receiver::Config config;
+    config.firmware = std::filesystem::path(settings.value("radio/rx888Firmware").toString().toStdWString());
+    config.vga = std::clamp(settings.value("radio/rx888Vga", config.vga).toInt(), 0, 255);
+    auto receiver = std::make_unique<hl2::helper::Rx888Receiver>(config);
+    if (!receiver->Open(&error)) return std::nullopt;
+    hl2::protocol::HermesLite2Info info;
+    info.BoardId = 0;
+    info.FirmwareVersion = receiver->FirmwareMajor();
+    link = RadioLink::ForRx888(std::move(receiver));
+    return info;
+}
+
+std::optional<hl2::protocol::HermesLite2Info> ConnectRtlSdr(std::unique_ptr<RadioLink>& link, std::string& error) {
+    const QSettings settings;
+    hl2::rtlsdr::Receiver::Config config;
+    config.gainTenthDb = std::clamp(settings.value("radio/rtlGainDb", 30).toInt(), 0, 50) * 10;
+    config.ppm = std::clamp(settings.value("radio/rtlPpm", 0).toInt(), -200, 200);
+    config.biasTee = settings.value("radio/rtlBiasTee", false).toBool();
+    auto receiver = std::make_unique<hl2::helper::RtlSdrReceiver>(config, settings.value("radio/rtlLibrary").toString().toStdWString());
+    if (!receiver->Open(&error)) return std::nullopt;
+    link = RadioLink::ForRtlSdr(std::move(receiver));
+    return hl2::protocol::HermesLite2Info{};
+}
+
+std::optional<hl2::protocol::HermesLite2Info> ConnectSdrPlay(std::unique_ptr<RadioLink>& link, std::string& error) {
+    const QSettings settings;
+    hl2::sdrplay::Config config;
+    config.gainReductionDb = std::clamp(settings.value("radio/sdrplayGainReduction", config.gainReductionDb).toInt(), 20, 59);
+    config.lnaState = std::clamp(settings.value("radio/sdrplayLnaState", config.lnaState).toInt(), 0, 9);
+    config.antenna = std::clamp(settings.value("radio/sdrplayAntenna", 0).toInt(), 0, 2);
+    config.biasTee = settings.value("radio/sdrplayBiasTee", false).toBool();
+    config.ppm = std::clamp(settings.value("radio/sdrplayPpm", 0).toInt(), -200, 200);
+    config.fmNotch = settings.value("radio/sdrplayFmNotch", false).toBool();
+    config.dabNotch = settings.value("radio/sdrplayDabNotch", false).toBool();
+    auto receiver = std::make_unique<hl2::sdrplay::Receiver>(config);
+    if (!receiver->Open(&error)) return std::nullopt;
+    link = RadioLink::ForSdrPlay(std::move(receiver));
+    return hl2::protocol::HermesLite2Info{};
+}
 
 Protocol2Choice Protocol2Choice::FromSettings() {
     QSettings settings;

@@ -29,7 +29,7 @@ bool IsWindowLayoutSettingKey(const QString& key) {
     // The other things a window remembers about itself. Only for groups named as windows: "tx/width" and the like are ordinary settings.
     const QString group = key.section(QLatin1Char('/'), 0, 0);
     if (!group.endsWith(QLatin1String("Window"), Qt::CaseInsensitive)) return false;
-    static const QStringList kWindowLeaves = {"shown", "pos", "width", "spectrumFloating", "spectrumPanelGeometry"};
+    static const QStringList kWindowLeaves = {"shown", "pos", "width", "height", "spectrumFloating", "spectrumPanelGeometry"};
     return kWindowLeaves.contains(key.section(QLatin1Char('/'), 1), Qt::CaseInsensitive);
 }
 

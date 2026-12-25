@@ -63,6 +63,7 @@ struct DecodeFilter {
 
 [[nodiscard]] const std::vector<Column>& FavoriteColumns();   // slot, freq, mode, notes
 [[nodiscard]] QString FormatFavoriteFrequency(double mhz);    // MHz with 6 decimals (3 for 11 m / CB on a whole kHz), empty for an unused slot
+[[nodiscard]] QString FavoriteFrequencyText(const VfoFavoriteSlot& favorite);   // "from - to" for a scan range
 [[nodiscard]] QStringList FavoriteCells(int slot, const VfoFavoriteSlot& favorite, const QString& modeName);
 
 // ---- Shortwave stations (EiBi schedule) --------------------------------------------------------------------------------------------------
@@ -86,7 +87,7 @@ struct DecodeFilter {
 [[nodiscard]] bool IsKnownKind(int kind);   // 0-46; a saved item of any other kind is left out on load
 [[nodiscard]] bool IsEqKind(int kind);
 [[nodiscard]] bool IsListKind(int kind);
-[[nodiscard]] bool IsViewKind(int kind);    // 29 camera, 30 YouTube chat, 31 PSK Reporter map, 32 Loupedeck CT layout, 33 TX meter board, 34 RX meter board, 35 digital decode board, 36 DX spot board, 37 PureSignal board, 38 live captions board, 39 round dial, 40 world clocks, 41 effect meters, 42 audio interface panel, 43 the Solo-style one
+[[nodiscard]] bool IsViewKind(int kind);    // 29 camera, 30 YouTube chat, 31 PSK Reporter map, 32 Loupedeck CT layout, 33 TX meter board, 34 RX meter board, 35 digital decode board, 36 DX spot board, 37 PureSignal board, 38 live captions board, 39 round dial, 40 world clocks, 41 effect meters, 42 audio interface panel, 43 the Solo-style one, 47 DAB Radio
 [[nodiscard]] QString WindowKindName(int kind);   // the name of a HUD that stands in for a window (kinds 22-31), else empty
 [[nodiscard]] bool IsToggleKind(int kind);
 [[nodiscard]] bool IsSpectrumKind(int kind);   // 10: the TX spectrum

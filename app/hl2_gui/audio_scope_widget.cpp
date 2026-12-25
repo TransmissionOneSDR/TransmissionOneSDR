@@ -335,6 +335,7 @@ void AudioScopeWidget::hideEvent(QHideEvent* event) {
 }
 
 void AudioScopeWidget::Refresh() {
+    if (isVisible()) SetWanted(true);   // another strip on the same audio may have been hidden since
     if (_freeze->isChecked()) return;
     const bool tx = _tx && _transmitting && _transmitting();
     if (tx != _showingTx) {

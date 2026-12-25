@@ -1,6 +1,11 @@
 #include "spectrum_spot.hpp"
 #include "rit_retune.hpp"
 #include "main_window.hpp"
+#include "aircraft_window.hpp"
+#include "dab_view.hpp"
+#include "dab_window.hpp"
+#include "hf_weather_window.hpp"
+#include "wide_view_window.hpp"
 #include "effect_meters.hpp"
 #include "dfn_notice.hpp"
 #include "trace_smoothing.hpp"
@@ -307,6 +312,27 @@ std::int64_t SteadyMs() {
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     SetWindowOptionsSettingsOpener([this](const SettingsLink& link) { ShowSettingsLink(link); });   // the settings links on the right-click menus
     SetWindowOptionsTooltipSource([](QWidget* control) { return WrappedCatalogTooltipFor(control); });   // menu items show the control's tooltip
+    DabBoardLink().data = [this] {
+        EnsureDabWindow();
+        return _dabWindow ? _dabWindow->BoardData() : DabBoardData{};
+    };
+    DabBoardLink().choose = [this](int id) {
+        EnsureDabWindow();
+        if (!_dabWindow) return;
+        if (_freeDvEnabled.load()) ToggleFreeDvMode();
+        _dabWindow->ChooseStation(id);
+    };
+    DabBoardLink().startStop = [this] {
+        EnsureDabWindow();
+        if (!_dabWindow) return;
+        if (_freeDvEnabled.load()) ToggleFreeDvMode();
+        _dabWindow->StartStop();
+    };
+    DabBoardLink().openWindow = [this] { ShowDabWindow(); };
+    DabBoardLink().eqChanged = [this](const std::array<int, 10>& db) {
+        if (_dabWindow) _dabWindow->SetEqGains(db);
+    };
+    DabBoardLink().bandLevels = [this] { return _dabWindow ? _dabWindow->BandLevels() : std::vector<double>(10, -100.0); };
     SetWindowOptionsHudHooks({[this](int rx) {   // "Change to a HUD" on the right-click menus
                                   const QWidget* anchor = HudAnchorWidget(rx);
                                   return anchor && anchor->isVisible();
@@ -838,8 +864,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     // reasoning as every window below - a user leaving RX2 disabled (window
     // hidden via OnRx2EnabledToggled) correctly persists shown=false here.
     settings.setValue("rx2Window/shown", _rx2Window && _rx2Window->isVisible());
-    settings.setValue("txMetersWindow/shown", _txMetersWindow && _txMetersWindow->isVisible());
-    settings.setValue("txPowerSwrOwnWindow/shown", _txMetersWindow && _txMetersWindow->PowerSwrWindow() && _txMetersWindow->PowerSwrWindow()->isVisible());
+    settings.setValue("txMetersWindow/shown", _txMetersWindow && (_txMetersWindow->isVisible() || _hiddenForReceiver.contains(_txMetersWindow.get())));
+    settings.setValue("txPowerSwrOwnWindow/shown", _txMetersWindow && _txMetersWindow->PowerSwrWindow() &&
+        (_txMetersWindow->PowerSwrWindow()->isVisible() || _hiddenForReceiver.contains(_txMetersWindow->PowerSwrWindow())));
     settings.setValue("rxMetersWindow/shown", _rxMetersWindow && _rxMetersWindow->isVisible());
     settings.setValue("settingsWindow/shown", _settingsWindow && _settingsWindow->isVisible());
     settings.setValue("vfoFavoritesWindow/shown", _vfoFavoritesWindow && _vfoFavoritesWindow->isVisible());
@@ -1062,7 +1089,42 @@ void MainWindow::ShowRx2Window() {
     QSettings().setValue("rx2Window/shown", true);
 }
 
+void MainWindow::ApplyReceiverOnlyUi() {
+    // The receiver-only radios (SDRplay, RTL-SDR, RX-888) cannot transmit, so while one is the chosen radio nothing for transmitting is
+    // shown (user, 2026-12-24). Choosing a transceiver again puts back what was there.
+    const bool receiver = hl2::gui::IsReceiverRadioType(QSettings().value("radio/type", 0).toInt());
+    if (receiver == _receiverOnlyUi) return;
+    _receiverOnlyUi = receiver;
+    for (QWidget* w : findChildren<QWidget*>())
+        if (w->property("txOnly").toBool()) w->setVisible(!receiver);
+    for (QAction* action : findChildren<QAction*>())
+        if (action->property("txOnly").toBool()) action->setVisible(!receiver);
+    if (_transmitSettingsPage) {
+        for (QWidget* up = _transmitSettingsPage->parentWidget(); up; up = up->parentWidget()) {
+            if (auto* tabs = qobject_cast<QTabWidget*>(up)) {
+                tabs->setTabVisible(tabs->indexOf(_transmitSettingsPage), !receiver);
+                break;
+            }
+        }
+    }
+    QWidget* windows[] = {_txMetersWindow.get(), _txMetersWindow ? static_cast<QWidget*>(_txMetersWindow->PowerSwrWindow()) : nullptr,
+                          _crossNeedle.get(), _micWizardWindow.get(), _psWindow};
+    if (receiver) {
+        _hiddenForReceiver.clear();
+        for (QWidget* window : windows)
+            if (window && window->isVisible()) {
+                _hiddenForReceiver.push_back(window);
+                window->hide();
+            }
+    } else {
+        for (const auto& window : _hiddenForReceiver)
+            if (window) window->show();
+        _hiddenForReceiver.clear();
+    }
+}
+
 void MainWindow::ShowTxMetersWindow() {
+    if (_receiverOnlyUi) return;
     if (!_txMetersWindow) _txMetersWindow = std::make_unique<TxMetersWindow>(this);
     _txMetersWindow->show();
     _txMetersWindow->raise();
@@ -1071,6 +1133,7 @@ void MainWindow::ShowTxMetersWindow() {
 }
 
 void MainWindow::ShowTxPowerSwrWindow() {
+    if (_receiverOnlyUi) return;
     if (!_txMetersWindow) _txMetersWindow = std::make_unique<TxMetersWindow>(this);   // owns the meters; not shown by this
     _txMetersWindow->ShowPowerSwrWindow();
 }
@@ -2838,6 +2901,7 @@ void MainWindow::ShowAntennaAnalyzerWindow() {
 }
 
 void MainWindow::ShowTxMicWizardWindow() {
+    if (_receiverOnlyUi) return;
     if (!_micWizardWindow) _micWizardWindow = std::make_unique<TxMicWizardWindow>(this);
     _micWizardWindow->show();
     _micWizardWindow->raise();
@@ -2884,13 +2948,16 @@ hl2::wdsp::SliceSettings MainWindow::SliceSettingsFor(const SliceState& state) c
     s.filterLowHz = low;
     s.filterHighHz = high;
     s.volume = state.muted ? 0.0 : std::clamp(state.volumePercent, 0, 150) / 100.0;
+    s.nr = state.nr;
+    s.nr2 = state.nr2;
+    s.nnr = state.nnr;
     return s;
 }
 
 void MainWindow::LoadSlices() {
     QSettings settings;
     for (int i = 0; i < kSliceCount; ++i) {
-        const QString key = QString("slices/%1/").arg(i);
+        const QString key = QString(_sdrPlaySlices ? "sdrplaySlices/%1/" : "slices/%1/").arg(i);
         SliceState s;
         s.enabled = settings.value(key + "enabled", false).toBool();
         s.frequencyHz = settings.value(key + "frequencyHz", 0.0).toDouble();
@@ -2900,6 +2967,9 @@ void MainWindow::LoadSlices() {
         s.widthHz = std::clamp(settings.value(key + "widthHz", 2700).toInt(), 50, 20000);
         s.volumePercent = std::clamp(settings.value(key + "volumePercent", 100).toInt(), 0, 150);
         s.muted = settings.value(key + "muted", false).toBool();
+        s.nr = settings.value(key + "nr", false).toBool();
+        s.nr2 = settings.value(key + "nr2", false).toBool();
+        s.nnr = settings.value(key + "nnr", false).toBool();
         _sliceStates[static_cast<size_t>(i)] = s;
     }
     ApplySlicesToBank();
@@ -2909,7 +2979,7 @@ void MainWindow::LoadSlices() {
 void MainWindow::SaveSlices() const {
     QSettings settings;
     for (int i = 0; i < kSliceCount; ++i) {
-        const QString key = QString("slices/%1/").arg(i);
+        const QString key = QString(_sdrPlaySlices ? "sdrplaySlices/%1/" : "slices/%1/").arg(i);
         const SliceState& s = _sliceStates[static_cast<size_t>(i)];
         settings.setValue(key + "enabled", s.enabled);
         settings.setValue(key + "frequencyHz", s.frequencyHz);
@@ -2917,6 +2987,9 @@ void MainWindow::SaveSlices() const {
         settings.setValue(key + "widthHz", s.widthHz);
         settings.setValue(key + "volumePercent", s.volumePercent);
         settings.setValue(key + "muted", s.muted);
+        settings.setValue(key + "nr", s.nr);
+        settings.setValue(key + "nr2", s.nr2);
+        settings.setValue(key + "nnr", s.nnr);
     }
 }
 
@@ -2940,6 +3013,55 @@ void MainWindow::UpdateSliceViews() {
         _sliceOverlay->SetItems(items, _selectedSlice);
     }
     if (_slicesWindow && _slicesWindow->isVisible()) _slicesWindow->SetStates(_sliceStates, mainHz, maxOffset, _selectedSlice);
+}
+
+void MainWindow::ApplySdrPlayViews() {
+    const bool sdrPlay = QSettings().value("radio/type", 0).toInt() == hl2::gui::kRadioTypeSdrPlay;
+    if (!_sliceRetuneTimer || sdrPlay == _sdrPlaySlices) return;
+    SaveSlices();
+    _sdrPlaySlices = sdrPlay;
+    if (_slicesWindow) _slicesWindow->SetSdrPlayExtras(sdrPlay);
+    if (sdrPlay && !QSettings().value("sdrplaySlices/windowOffered", false).toBool()) {   // the first time, so the slices are found
+        QSettings().setValue("sdrplaySlices/windowOffered", true);
+        QTimer::singleShot(1500, this, [this] { ShowSlicesWindow(); });
+    }
+    const bool first = sdrPlay && !QSettings().contains("sdrplaySlices/0/enabled");
+    LoadSlices();
+    if (first) {   // both on, either side of RX1, and silent until Sound is ticked
+        const double mainHz = CurrentFrequencyMhz() * 1e6;
+        for (int i = 0; i < 2; ++i) {
+            SliceState s;
+            s.enabled = true;
+            s.muted = true;
+            s.mode = static_cast<int>(CurrentRxMode());
+            s.widthHz = SlicesWindow::DefaultWidthHz(s.mode);
+            s.frequencyHz = std::round(mainHz + (i == 0 ? 20000.0 : -20000.0));
+            _sliceStates[static_cast<size_t>(i)] = s;
+        }
+        SaveSlices();
+        ApplySlicesToBank();
+        UpdateSliceViews();
+    }
+    KeepSdrPlaySlicesInSpan();
+}
+
+// After a jump of RX1 (a band change) a receiver left outside the span comes along, to the same side of RX1.
+void MainWindow::KeepSdrPlaySlicesInSpan() {
+    if (!_sdrPlaySlices || !_frequencyEdit) return;
+    const double mainHz = CurrentFrequencyMhz() * 1e6;
+    if (mainHz < 100000.0) return;
+    bool moved = false;
+    for (int i = 0; i < 2; ++i) {
+        SliceState& s = _sliceStates[static_cast<size_t>(i)];
+        if (!s.enabled || std::abs(s.frequencyHz - mainHz) <= SliceMaxOffsetHz()) continue;
+        s.frequencyHz = std::round(mainHz + (i == 0 ? 20000.0 : -20000.0));
+        moved = true;
+    }
+    if (moved) {
+        SaveSlices();
+        ApplySlicesToBank();
+    }
+    UpdateSliceViews();
 }
 
 void MainWindow::AddSlice(double atHz) {
@@ -3016,6 +3138,7 @@ void MainWindow::SwapSliceWithMain(int index) {
 void MainWindow::ShowSlicesWindow() {
     if (!_slicesWindow) {
         _slicesWindow = std::make_unique<SlicesWindow>(this);
+        _slicesWindow->SetSdrPlayExtras(_sdrPlaySlices);
         connect(_slicesWindow.get(), &SlicesWindow::StateEdited, this, [this](int index, const SliceState& state) { EditSlice(index, state); });
         connect(_slicesWindow.get(), &SlicesWindow::AddRequested, this, [this] { AddSlice(0.0); });
         connect(_slicesWindow.get(), &SlicesWindow::MakeMainRequested, this, [this](int index) { SwapSliceWithMain(index); });
@@ -3048,7 +3171,7 @@ void MainWindow::ShowBeaconWindow() {
 // Listening on RX2 leaves RX1 alone (VFO sync is not applied). Never runs while transmitting.
 void MainWindow::TuneRx1ForBeacon(double hz, bool setCwMode) {
     if (!_session || !_connected || !_frequencyEdit) return;
-    if (!std::isfinite(hz) || hz <= 0.0 || hz > 60'000'000.0) return;   // a hand-edited preset or damaged value must not become a wrapped uint32 frequency
+    if (!std::isfinite(hz) || hz <= 0.0 || hz > TuningCeilingMhz() * 1'000'000.0) return;   // a hand-edited preset or damaged value must not become a wrapped uint32 frequency
     if (setCwMode && _rxModeCombo) {
         const int modeIndex = _rxModeCombo->findData(static_cast<int>(RxMode::CwU));
         if (modeIndex >= 0) _rxModeCombo->setCurrentIndex(modeIndex);
@@ -3062,7 +3185,7 @@ void MainWindow::TuneRx1ForBeacon(double hz, bool setCwMode) {
 
 void MainWindow::TuneRx2ForBeacon(double hz, bool setCwMode) {
     if (!_session || !_connected || !_frequencyEdit2 || !_rx2Enabled.load()) return;
-    if (!std::isfinite(hz) || hz <= 0.0 || hz > 60'000'000.0) return;   // same range check as TuneRx1ForBeacon
+    if (!std::isfinite(hz) || hz <= 0.0 || hz > TuningCeilingMhz() * 1'000'000.0) return;   // same range check as TuneRx1ForBeacon
     if (setCwMode && _rxModeCombo2) {
         const int modeIndex = _rxModeCombo2->findData(static_cast<int>(RxMode::CwU));
         if (modeIndex >= 0) _rxModeCombo2->setCurrentIndex(modeIndex);
@@ -4277,8 +4400,13 @@ void MainWindow::RestoreWindowLayout() {
     if (settings.value("remindersWindow/shown", false).toBool()) ShowRemindersWindow();
     EnsureReminders();   // the reminders run from start-up, whether or not their window is open
     if (settings.value("beaconWindow/shown", false).toBool()) ShowBeaconWindow();
+    ApplyReceiverOnlyUi();   // after the windows above, so switching to a transceiver can put them back
     LoadSlices();
-    connect(_frequencyEdit, &QLineEdit::textChanged, this, [this] { if (_sliceBank) _sliceBank->SetMainFrequency(CurrentFrequencyMhz() * 1e6); });
+    ApplySdrPlayViews();
+    connect(_frequencyEdit, &QLineEdit::textChanged, this, [this] {
+        if (_sliceBank) _sliceBank->SetMainFrequency(CurrentFrequencyMhz() * 1e6);
+        if (_sdrPlaySlices) _sliceRetuneTimer->start();
+    });
     // RX2's RIT follows a retune the same way (RX2 does not transmit: this stops RIT off jumping back to the old frequency).
     if (_frequencyEdit2) connect(_frequencyEdit2, &QLineEdit::textChanged, this, [this](const QString& text) {
         const double mhz = text.toDouble();
@@ -4923,6 +5051,22 @@ void MainWindow::BuildUi() {
                                 nowLocal.timeZoneAbbreviation() + ", this PC's time zone)");
     };
     connect(clockTimer, &QTimer::timeout, this, updateClock);
+    // FM station name and text (RDS), shown along the bottom while RX1 is in WFM.
+    connect(clockTimer, &QTimer::timeout, this, [this, tuned = QString()]() mutable {
+        const QSettings settings;
+        _fmStereo.store(settings.value("radio/type", 0).toInt() == hl2::gui::kRadioTypeSdrPlay && settings.value("radio/fmStereo", true).toBool());
+        if (!_wfmRx1.load(std::memory_order_relaxed) || !_session || !_frequencyEdit) return;
+        if (tuned != _frequencyEdit->text()) {   // another station: forget the last one's name
+            tuned = _frequencyEdit->text();
+            _wfmDemod.Rds().Reset();
+            return;
+        }
+        const auto station = _wfmDemod.Rds().Snapshot();
+        const bool stereo = _fmStereoHeard.load(std::memory_order_relaxed);
+        if (station.name.empty() && station.text.empty()) return;
+        statusBar()->showMessage(QString(stereo ? "FM stereo: " : "FM: ") + QString::fromStdString(station.name).trimmed() +
+                                     (station.text.empty() ? QString() : "  -  " + QString::fromStdString(station.text)), 3000);
+    });
     updateClock();
     clockTimer->start();
 
@@ -5400,6 +5544,10 @@ void MainWindow::BuildUi() {
         connect(_spectrumWaterfallSplitter, &QSplitter::splitterMoved, saveTimer, [saveTimer](int, int) { saveTimer->start(); });
     }
     spectrumLayout->addWidget(_spectrumWaterfallSplitter);
+    _sliceRetuneTimer = new QTimer(this);
+    _sliceRetuneTimer->setSingleShot(true);
+    _sliceRetuneTimer->setInterval(700);   // not on a frequency half typed
+    connect(_sliceRetuneTimer, &QTimer::timeout, this, &MainWindow::KeepSdrPlaySlicesInSpan);
 
     // DX Cluster spots, 2026-09-28 - MOVED to its own floating window
     // (user: "i dont like where the new spots panel is can you just make
@@ -6493,6 +6641,8 @@ void MainWindow::BuildUi() {
     _topBarEnabledMirrors[_micGainSpin] = topBarMicGainSpin;
     _micGainSpin->installEventFilter(this);
     topBarLayout->insertWidget(9, topBarMicGainSpin);
+    for (QWidget* w : std::initializer_list<QWidget*>{_pttButton, _tuneButton, _tunePowerSpin, _twoToneButton, txPowerLabel, _txPowerSpin,
+                                                     micGainLabel, topBarMicGainSpin}) w->setProperty("txOnly", true);
 
     // RX Volume (_volumeSlider) removed from the top bar, 2026-09-17 (user:
     // "move the af slider in the Transmission One SDR to the same position in rx1
@@ -6556,11 +6706,14 @@ void MainWindow::BuildUi() {
     // Rx2Window's own controlsRow2, leaving RX1's copy stranded in the
     // wrong place relative to it. Now lives in Rx1Window's own controlsRow
     // instead, alongside Squelch/AM Squelch - see that file's own remarks.
-    topBarLayout->addWidget(new QLabel("Split (TX MHz):", topBar));
+    auto* splitLabel = new QLabel("Split (TX MHz):", topBar);
+    topBarLayout->addWidget(splitLabel);
     topBarLayout->addWidget(_splitCheck);
     topBarLayout->addWidget(_txFrequencyEdit);
     topBarLayout->addWidget(_quickSplitButton);
     topBarLayout->addWidget(_quickSplitShiftSpin);
+    for (QWidget* w : std::initializer_list<QWidget*>{splitLabel, _splitCheck, _txFrequencyEdit, _quickSplitButton, _quickSplitShiftSpin})
+        w->setProperty("txOnly", true);
     topBarLayout->addWidget(_clockLabel); // UTC and local clock at the far right of the main panel (user, 2026-10-15)
 
     // HERMES-LITE Step Attenuator - real live reference chkHermesStepAttenuator,
@@ -6810,6 +6963,7 @@ void MainWindow::BuildUi() {
     auto* showSettingsAction = viewMenu->addAction("Settings");
     connect(showSettingsAction, &QAction::triggered, this, [this] { ShowSettingsWindow(); });
     auto* showTxMetersAction = viewMenu->addAction("TX Meters");
+    showTxMetersAction->setProperty("txOnly", true);
     connect(showTxMetersAction, &QAction::triggered, this, [this] { ShowTxMetersWindow(); });
     auto* showRxMetersAction = viewMenu->addAction("RX Meters");
     connect(showRxMetersAction, &QAction::triggered, this, [this] { ShowRxMetersWindow(); });
@@ -6823,6 +6977,34 @@ void MainWindow::BuildUi() {
     showShortwaveAction->setChecked(QSettings().value("swl/showSpots", false).toBool());
     auto* showDigitalDecodesAction = viewMenu->addAction("Digital Decodes (FT8/FT4/WSPR)");
     connect(showDigitalDecodesAction, &QAction::triggered, this, [this] { ShowDigitalDecodesWindow(); });
+    auto* showDabAction = viewMenu->addAction("DAB Radio (SDRplay)");
+    connect(showDabAction, &QAction::triggered, this, [this] { ShowDabWindow(); });
+    auto* showDigitalVoiceAction = viewMenu->addAction("Digital Voice");
+    connect(showDigitalVoiceAction, &QAction::triggered, this, [this] { ShowDigitalVoiceWindow(); });
+    auto* showWideViewAction = viewMenu->addAction("Wide Spectrum (SDRplay)");
+    connect(showWideViewAction, &QAction::triggered, this, [this] { ShowWideViewWindow(); });
+    auto* showHfWeatherAction = viewMenu->addAction("Weather Fax and NAVTEX (SDRplay)");
+    connect(showHfWeatherAction, &QAction::triggered, this, [this] { ShowHfWeatherWindow(); });
+    auto* showAircraftAction = viewMenu->addAction("Aircraft Map (ADS-B, SDRplay)");
+    connect(showAircraftAction, &QAction::triggered, this, [this] { ShowTrackWindow(0); });
+    auto* showShipAction = viewMenu->addAction("Ship Map (AIS, SDRplay)");
+    connect(showShipAction, &QAction::triggered, this, [this] { ShowTrackWindow(1); });
+    auto* showAcarsAction = viewMenu->addAction("Aircraft Messages (ACARS, SDRplay)");
+    connect(showAcarsAction, &QAction::triggered, this, [this] { ShowTrackWindow(2); });
+    auto* showSensorAction = viewMenu->addAction("Wireless Sensors (433 MHz, SDRplay)");
+    connect(showSensorAction, &QAction::triggered, this, [this] { ShowTrackWindow(3); });
+    auto* showAprsAction = viewMenu->addAction("APRS Map (144.800 MHz, SDRplay)");
+    connect(showAprsAction, &QAction::triggered, this, [this] { ShowTrackWindow(4); });
+    auto* showVdl2Action = viewMenu->addAction("Aircraft Messages (VDL2, SDRplay)");
+    connect(showVdl2Action, &QAction::triggered, this, [this] { ShowTrackWindow(5); });
+    auto* showBalloonAction = viewMenu->addAction("Weather Balloons (400 MHz, SDRplay)");
+    connect(showBalloonAction, &QAction::triggered, this, [this] { ShowTrackWindow(6); });
+    if (!hl2::gui::ReceiverInstalled(hl2::gui::kRadioTypeSdrPlay)) {   // these all run on the SDRplay
+        for (QAction* action : {showDabAction, showWideViewAction, showHfWeatherAction, showAircraftAction, showShipAction, showAcarsAction, showSensorAction, showAprsAction, showVdl2Action, showBalloonAction}) {
+            action->setEnabled(false);
+            action->setText(action->text() + " - not installed");
+        }
+    }
     auto* showVfoFavoritesAction = viewMenu->addAction("VFO Favorites");
     connect(showVfoFavoritesAction, &QAction::triggered, this, [this] { ShowVfoFavoritesWindow(); });
     if (hl2::gui::LoupedeckInstalled()) {
@@ -6866,8 +7048,10 @@ void MainWindow::BuildUi() {
     auto* showRxEqAction = viewMenu->addAction("RX1 Graphic EQ");
     connect(showRxEqAction, &QAction::triggered, this, [this] { if (_settingsWindow) _settingsWindow->ShowRxEqFloating(); });
     auto* showTxEqAction = viewMenu->addAction("TX Graphic EQ");
+    showTxEqAction->setProperty("txOnly", true);
     connect(showTxEqAction, &QAction::triggered, this, [this] { if (_settingsWindow) _settingsWindow->ShowTxEqFloating(); });
     auto* showVoiceKeyerAction = viewMenu->addAction("Voice Keyer");
+    showVoiceKeyerAction->setProperty("txOnly", true);
     connect(showVoiceKeyerAction, &QAction::triggered, this, [this] { if (_settingsWindow) _settingsWindow->ShowVoiceKeyerFloating(); });
     auto* showPskMapAction = viewMenu->addAction("PSK Reporter Map");
     connect(showPskMapAction, &QAction::triggered, this, [this] { ShowPskMapWindow(); });
@@ -6875,6 +7059,7 @@ void MainWindow::BuildUi() {
     connect(showMonitorAction, &QAction::triggered, this, [this] { ShowSystemMonitor(); });
     showMonitorAction->setToolTip("Processor, network and radio packet figures. Right-click the window to choose what it shows, or to change it to a HUD.");
     auto* showCrossNeedleAction = viewMenu->addAction("Cross-needle Power and SWR");
+    showCrossNeedleAction->setProperty("txOnly", true);
     connect(showCrossNeedleAction, &QAction::triggered, this, [this] { ShowCrossNeedleMeter(); });
     showCrossNeedleAction->setToolTip("Forward and reflected power on two needles. Right-click the window for the range and colours, or to change it to a HUD.");
     auto* showQslAction = viewMenu->addAction("QSL Cards");
@@ -6887,6 +7072,7 @@ void MainWindow::BuildUi() {
     auto* showShortwaveListAction = viewMenu->addAction("Shortwave Station List");
     connect(showShortwaveListAction, &QAction::triggered, this, [this] { ShowShortwaveWindow(); });
     auto* showPureSignalAction = viewMenu->addAction("PureSignal");
+    showPureSignalAction->setProperty("txOnly", true);
     connect(showPureSignalAction, &QAction::triggered, this, [this] { ShowPureSignalWindow(); });
     toolsMenu->addSeparator();
     auto* zeroBeatAction = toolsMenu->addAction("Zero beat RX1 (CW)");
@@ -7102,6 +7288,10 @@ void MainWindow::OnConnectClicked() {
     // is whatever's currently displayed - the value ReceiverPanel restored
     // from QSettings at startup, or whatever the user has since typed/
     // tuned to before clicking Connect - both cases are correct here.
+    const double ceilingMhz = hl2::gui::HighestFrequencyMhzFor(QSettings().value("radio/type", 0).toInt());
+    for (QLineEdit* edit : {_frequencyEdit, _frequencyEdit2}) {
+        if (edit && edit->text().toDouble() > ceilingMhz) edit->setText("14.074000");
+    }
     double freqMhz = CurrentFrequencyMhz();
     _pendingConnectFrequencyHz = (freqMhz > 0.0) ? static_cast<uint32_t>(std::llround(freqMhz * 1'000'000.0)) : 14'074'000;
 
@@ -7157,9 +7347,19 @@ void MainWindow::ConnectWorker() {
     const bool protocol2 = protocol2Choice.enabled;
     std::unique_ptr<hl2::gui::RadioLink> protocol2Link;
     std::string protocol2Error;
-    std::optional<HermesLite2Info> radio = protocol2
-        ? hl2::gui::ConnectProtocol2(chosenAddress, _rx2Enabled.load() ? 2 : 1, protocol2Choice, protocol2Link, protocol2Error)
-        : MetisDiscovery::Discover(chosenAddress);
+    const bool rx888 = QSettings().value("radio/type", 0).toInt() == hl2::gui::kRadioTypeRx888;
+    const bool rtlSdr = QSettings().value("radio/type", 0).toInt() == hl2::gui::kRadioTypeRtlSdr;
+    const bool sdrPlay = QSettings().value("radio/type", 0).toInt() == hl2::gui::kRadioTypeSdrPlay;
+    const bool usbReceiver = rx888 || rtlSdr || sdrPlay;
+    std::optional<HermesLite2Info> radio = rx888 ? hl2::gui::ConnectRx888(protocol2Link, protocol2Error)
+        : rtlSdr ? hl2::gui::ConnectRtlSdr(protocol2Link, protocol2Error)
+        : sdrPlay ? hl2::gui::ConnectSdrPlay(protocol2Link, protocol2Error)
+        : protocol2 ? hl2::gui::ConnectProtocol2(chosenAddress, _rx2Enabled.load() ? 2 : 1, protocol2Choice, protocol2Link, protocol2Error)
+                    : MetisDiscovery::Discover(chosenAddress);
+    if (usbReceiver && !radio) {
+        QMetaObject::invokeMethod(this, [this, why = QString::fromStdString(protocol2Error)] { OnConnectFailed(why); }, Qt::QueuedConnection);
+        return;
+    }
     if (!protocol2 && !radio && chosenAddress) radio = MetisDiscovery::Discover();
     if (radio && radio->IsBusy) {
         // The radio answers a discovery with a "busy" status while another program or computer already has it. Connecting anyway used to leave
@@ -7186,8 +7386,8 @@ void MainWindow::ConnectWorker() {
 
     try {
         // A standard Protocol 1 ANAN is chosen explicitly (Radio type) or recognised by its board id (1-5); either way it is receive only.
-        const bool standardP1 = !protocol2 && (QSettings().value("radio/type", 0).toInt() == 2 || hl2::gui::IsStandardProtocol1Board(radio->BoardId));
-        _session = protocol2 ? std::move(protocol2Link)
+        const bool standardP1 = !protocol2 && !usbReceiver && (QSettings().value("radio/type", 0).toInt() == 2 || hl2::gui::IsStandardProtocol1Board(radio->BoardId));
+        _session = (protocol2 || usbReceiver) ? std::move(protocol2Link)
                              : (standardP1 ? hl2::gui::RadioLink::ForStandardProtocol1(RadioSession::Connect(*radio)) : hl2::gui::RadioLink::ForHl2(RadioSession::Connect(*radio)));
         _session->SetGainBaseline(kRxGainBaseline);
 
@@ -7272,6 +7472,9 @@ void MainWindow::ConnectWorker() {
         // instead of a hop before this thread starts).
         QMetaObject::invokeMethod(this, [this] { OnHl2OptionsSettingsChanged(); }, Qt::BlockingQueuedConnection);
 
+        // USB receivers deliver in bursts, not at a radio's steady pace: without waiting for each block, WDSP drops and repeats
+        // audio (crackle on the RSP1A, 2026-12-22). Their samples arrive on a thread of their own, which can afford to wait.
+        RxChannel::SetBlockForOutputDefault(_session->IsUsbReceiver());
         _rx = std::make_unique<RxChannel>(/*channel=*/0, RxWireSampleRate, SampleRate, RxBufferSize);
         _rxLimiter = std::make_unique<PeakLimiter>(SampleRate);
         _sliceBank = std::make_unique<hl2::wdsp::SliceBank>(/*firstChannel=*/8, RxWireSampleRate, SampleRate, RxBufferSize);   // WDSP channels 8-10: RX1 is 0, TX 1, RX2 2
@@ -7745,7 +7948,10 @@ void MainWindow::ConnectWorker() {
         // smoothed. Made user-configurable (15-100) same day (100Hz+HDR
         // monitor) - see _spectrumFpsAtomic's own header remarks
         // (main_window.hpp) for why this needs a reconnect to apply.
-        _spectrumAnalyzer = std::make_unique<SpectrumAnalyzer>(/*disp=*/0, RxWireSampleRate, RxBufferSize, /*fftSize=*/131072, /*frameRate=*/_spectrumFpsAtomic.load(), _dspConnect.spectrumPixels);
+        // SDRplay: samples arrive here 47 times a second (4096 at 192 kHz). A frame rate that does not divide into that draws at uneven
+        // intervals (30 fps: every 21 or 43 ms), which looks jerky, so from 24 fps up it takes one frame per block.
+        const int spectrumFps = _session->IsSdrPlay() && _spectrumFpsAtomic.load() >= 24 ? 47 : _spectrumFpsAtomic.load();
+        _spectrumAnalyzer = std::make_unique<SpectrumAnalyzer>(/*disp=*/0, RxWireSampleRate, RxBufferSize, /*fftSize=*/131072, /*frameRate=*/spectrumFps, _dspConnect.spectrumPixels);
 
         // RX2 spectrum, 2026-08-14 - disp=1 (a separate index space from
         // disp=0 above, see SpectrumAnalyzer's own remarks), same
@@ -8607,6 +8813,7 @@ void MainWindow::ConnectWorker() {
         _vacPlayer.reset();
         { std::lock_guard lock(_player2Mutex); _player2.reset(); } // RX2 - see _player2Mutex's own declaration remarks; same ordering as _player's own reset just below
         _player.reset();
+        _wfmPlayer.reset();
         _rx2.reset();
         _rx2Limiter.reset(); // fresh gain-envelope state on next connect
         _sliceBank.reset();
@@ -8636,6 +8843,8 @@ const hl2::protocol::RadioCapabilities& MainWindow::ResolveConnectedRadioCapabil
 }
 
 void MainWindow::OnConnected(HermesLite2Info radio) {
+    ApplyTuningCeiling();
+    if (_vfoDisplay) _vfoDisplay->ShowElsewhereHz(0.0);
     _connectedFirmwareVersion = radio.FirmwareVersion;   // for the PureSignal check report
     _connectedGatewareBuild = radio.GatewareBuild ? static_cast<int>(*radio.GatewareBuild) : -1;
     _connectedBoardId = radio.BoardId;
@@ -8656,7 +8865,10 @@ void MainWindow::OnConnected(HermesLite2Info radio) {
     // label onto its tooltip, so it's still there for anyone who wants it
     // without permanently costing top-bar width.
     _statusLabel->setText(_session && _session->IsProtocol2() ? (_session->IsReceiveOnly() ? "Connected (Protocol 2, receive only)" : "Connected (Protocol 2, transmit TESTING)")
-                                                              : (_session && _session->IsStandardProtocol1() ? "Connected (ANAN, receive only)" : "Connected"));
+                                                              : (_session && _session->IsStandardProtocol1() ? "Connected (ANAN, receive only)"
+                                                                 : (_session && _session->IsRx888() ? "Connected (RX-888, receive only)"
+                                                                 : (_session && _session->IsRtlSdr() ? "Connected (RTL-SDR, receive only)"
+                                                                 : (_session && _session->IsSdrPlay() ? "Connected (SDRplay, receive only)" : "Connected")))));
     // Multi-radio support, Phase 9 (2026-09-22): resolved ONCE here (honoring the manual "which radio is this"
     // override, if set - see ResolveConnectedRadioCapabilities's own remarks) and cached for the rest of this
     // session - the live TX-power formula call sites (OnMeterTimerTick, AntennaSweepAdjustPower, PA Settings'
@@ -8668,7 +8880,7 @@ void MainWindow::OnConnected(HermesLite2Info radio) {
         .arg(QString::fromStdString(radio.MacAddressString()))
         .arg(static_cast<int>(radio.BoardId), 2, 16, QChar('0'))
         .arg(QString::fromUtf8(capabilities.displayName.data(), static_cast<int>(capabilities.displayName.size()))) +
-        QString("\nRadio at %1").arg(QString::fromStdString(radio.ReplyEndpoint.address().to_string())) +
+        (_session && _session->IsUsbReceiver() ? QString("\nOn USB") : QString("\nRadio at %1").arg(QString::fromStdString(radio.ReplyEndpoint.address().to_string()))) +
         (radio.AdapterSummary().empty() ? QString() : QString("\nFound on network adapter: %1").arg(QString::fromStdString(radio.AdapterSummary()))));
     _connectedAdapterSummary = QString::fromStdString(radio.AdapterName());   // no address: it goes into the diagnostic report
     _radioReportedBusy = false;
@@ -9223,7 +9435,7 @@ void MainWindow::OnConnected(HermesLite2Info radio) {
     _swrSweepButton->setEnabled(true);
     _tunePowerSpin->setEnabled(true);
     _twoToneButton->setEnabled(true);
-    if (_session && (_session->IsProtocol2() || _session->IsStandardProtocol1())) {
+    if (_session && (_session->IsProtocol2() || _session->IsStandardProtocol1() || _session->IsUsbReceiver())) {
         // The Hermes Lite 2 board settings do not apply to these radios.
         for (QWidget* w : std::initializer_list<QWidget*>{_hl2TxLatencySpin, _hl2PttHangSpin, _hl2ResetOnDisconnectCheck, _hl2BandVoltsCheck,
                                                          _hl2DisablePsSyncCheck, _hl2FullDuplexCheck, _n2adrFilterEnabledCheck, _n2adrRxHpfCheck,
@@ -9233,10 +9445,11 @@ void MainWindow::OnConnected(HermesLite2Info radio) {
     }
     if (_session && _session->IsReceiveOnly()) {
         for (QWidget* w : std::initializer_list<QWidget*>{_pttButton, _txPowerSpin, _tuneButton, _tunePowerSpin, _twoToneButton, _hl2RfDelaySpin,
-                                                         _hl2PttOutDelaySpin, _hl2PaEnabledCheck}) {
+                                                         _hl2PttOutDelaySpin, _hl2PaEnabledCheck, _swrSweepButton}) {
             if (w) w->setEnabled(false);
         }
     }
+    OnAtr1000TuneStateChanged();   // the tuner's Tune button follows what this radio can do
     // ASIO support, 2026-08-16 - this used to post a persistent "Audio
     // (ASIO): <driver>" / "Audio out: ... | Mic in: ..." status bar
     // message on every connect. Dropped, 2026-09-06 (user: "the audio
@@ -9259,7 +9472,16 @@ void MainWindow::CheckForNoRadioData() {
     if (!_connected || _iqPacketsSeen.load() > 0) return;
     // Not modal and not repeated: connected for several seconds and not one data packet has arrived.
     auto* box = new QMessageBox(QMessageBox::Warning, "Connected, but no data from the radio",
-        "The radio answered, but no data is arriving from it. The usual causes:\n\n"
+        _session && _session->IsRx888()
+            ? "The RX-888 was found, but no data is arriving from it. Unplug it, plug it into a USB 3 port, then Disconnect and Connect again. "
+              "Close any other program that uses it.\n\nHelp > Save diagnostic report... lists what this PC sees."
+            : _session && _session->IsRtlSdr()
+            ? "The RTL-SDR was found, but no data is arriving from it. Unplug it and plug it in again, then Disconnect and Connect. "
+              "Close any other program that uses it.\n\nHelp > Save diagnostic report... lists what this PC sees."
+            : _session && _session->IsSdrPlay()
+            ? "The SDRplay receiver was found, but no data is arriving from it. Close any other program that uses it, then Disconnect and "
+              "Connect again.\n\nHelp > Save diagnostic report... lists what this PC sees."
+            : "The radio answered, but no data is arriving from it. The usual causes:\n\n"
         "- Another program or computer is using the radio. Close it there, then Disconnect and Connect again.\n"
         "- Windows Firewall is blocking Transmission One SDR. Allow it on both Private and Public networks.\n"
         "- This PC has several network connections and the radio is on a different one. Choose it in Settings > Radio Options > Network adapter.\n\n"
@@ -9382,6 +9604,7 @@ void MainWindow::Disconnect() {
     _vacPlayer.reset();
     { std::lock_guard lock(_player2Mutex); _player2.reset(); } // RX2 - see _player2Mutex's own declaration remarks; same "player before channel" ordering as the main pair
     _player.reset();
+    _wfmPlayer.reset();
     _rx2.reset();
     _rx2Limiter.reset();
     _sliceBank.reset();
@@ -9763,6 +9986,7 @@ void MainWindow::Disconnect() {
 }
 
 void MainWindow::OnRxModeChanged(int index) {
+    if (_rxModeCombo) _wfmRx1 = static_cast<RxMode>(_rxModeCombo->currentData().toInt()) == RxMode::Wbfm;
     if (!_rx) return;
     auto mode = static_cast<RxMode>(_rxModeCombo->itemData(index).toInt());
     _rxDenoiseMode[0].store(static_cast<int>(mode));
@@ -10939,6 +11163,7 @@ hl2::gui::CrossNeedlePower MainWindow::CrossNeedleNow() {
 }
 
 void MainWindow::ShowCrossNeedleMeter() {
+    if (_receiverOnlyUi) return;
     if (!_crossNeedle) {
         _crossNeedle = std::make_unique<hl2::gui::CrossNeedleMeter>();
         _crossNeedle->extraMenu = [this](QMenu& menu) {
@@ -10985,6 +11210,28 @@ void MainWindow::OnNoiseBlankerSettingsChanged() {
     _rx->SetNoiseBlanker2Advtime(_nb2AdvtimeSpin->value());
     _rx->SetNoiseBlanker2Backtau(_nb2BacktauSpin->value());
     _rx->SetNoiseBlanker2Mode(_nb2ModeCombo->currentData().toInt());
+}
+
+double MainWindow::TuningCeilingMhz() const {
+    if (_session && _session->IsRtlSdr()) return hl2::gui::HighestFrequencyMhzFor(hl2::gui::kRadioTypeRtlSdr);
+    if (_session && _session->IsSdrPlay()) return hl2::gui::HighestFrequencyMhzFor(hl2::gui::kRadioTypeSdrPlay);
+    return 60.0;
+}
+
+void MainWindow::ApplyTuningCeiling() {
+    const double ceiling = TuningCeilingMhz();
+    for (QLineEdit* edit : {_frequencyEdit, _frequencyEdit2}) {
+        if (!edit) continue;
+        if (auto* validator = qobject_cast<QDoubleValidator*>(const_cast<QValidator*>(edit->validator()))) validator->setTop(ceiling);
+    }
+    for (auto* display : {_vfoDisplay, _vfoDisplay2}) {
+        if (display) display->SetMaxHz(ceiling * 1'000'000.0);
+    }
+}
+
+double MainWindow::MaxTuneMhz() const {
+    if (TuningCeilingMhz() > 60.0) return TuningCeilingMhz();
+    return _hl2MaxRxFreqSpin ? _hl2MaxRxFreqSpin->value() : 1'000'000.0;
 }
 
 void MainWindow::OnHl2OptionsSettingsChanged() {
@@ -12514,11 +12761,12 @@ void MainWindow::OnNr2SettingsChanged2() {
 void MainWindow::OnBandSelected2(int index) {
     const Band* bandPtr2 = BandForComboIndex(index);
     if (!_session || !bandPtr2) return;
+    if (index >= FirstVhfComboIndex() && bandPtr2->DefaultHz > MaxTuneMhz() * 1e6) return;   // this radio does not reach that band
     const auto& band = *bandPtr2;
     _frequencyEdit2->setText(QString::number(band.DefaultHz / 1'000'000.0, 'f', 6));
     _session->SetReceiverFrequency(2, band.DefaultHz);
     // Shortwave broadcast bands are AM: a USB/LSB receiver 2 moves to AM there (as on RX1).
-    if (index >= static_cast<int>(kBands.size()) && _rxModeCombo2) {
+    if (index >= static_cast<int>(kBands.size()) && index < FirstVhfComboIndex() && _rxModeCombo2) {
         const auto rx2Mode = static_cast<RxMode>(_rxModeCombo2->currentData().toInt());
         if (rx2Mode == RxMode::Usb || rx2Mode == RxMode::Lsb) {
             const int amIdx = _rxModeCombo2->findData(static_cast<int>(RxMode::Am));
@@ -12543,8 +12791,8 @@ void MainWindow::OnFrequencyEditingFinished2() {
     _frequencyEdit2->setModified(false);
     // See OnFrequencyEditingFinished's own remarks - same direct-entry
     // clamp+re-display, RX2 side.
-    if (_hl2MaxRxFreqSpin && mhz > _hl2MaxRxFreqSpin->value()) {
-        mhz = _hl2MaxRxFreqSpin->value();
+    if (mhz > MaxTuneMhz()) {
+        mhz = MaxTuneMhz();
         _frequencyEdit2->setText(QString::number(mhz, 'f', 6));
     }
     uint32_t hz = static_cast<uint32_t>(std::llround(mhz * 1'000'000.0));
@@ -12833,7 +13081,7 @@ void MainWindow::SetPsCorrectionPaused(bool paused) {
 }
 
 void MainWindow::ShowPureSignalWindow() {
-    if (!_psWindow) return;
+    if (!_psWindow || _receiverOnlyUi) return;
     _psWindow->show();
     _psWindow->raise();
     _psWindow->activateWindow();
@@ -13233,6 +13481,21 @@ void MainWindow::ProcessReceivedSamples(const std::vector<std::vector<IqSample>>
 
         IqBuffers& out = _rxOutScratch;
         _rx->ProcessInto(in, out);
+        // Broadcast FM: WDSP's audio is replaced (it still runs for the meters).
+        if (_wfmRx1.load(std::memory_order_relaxed)) {
+            out.I.clear();
+            _wfmSide.clear();
+            _wfmDemod.Process(in.I, in.Q, out.I, _fmStereo.load(std::memory_order_relaxed) ? &_wfmSide : nullptr);
+            out.Q = out.I;
+            _fmStereoHeard.store(!_wfmSide.empty() && _wfmDemod.StereoHeard(), std::memory_order_relaxed);
+        } else {
+            _wfmSide.clear();
+        }
+        // DMR / D-STAR: the same, with the decoded voice (silence until there is some).
+        if (std::lock_guard dvLock(_dvMutex); _dvDecoder.Running()) {
+            _dvDecoder.Process(in.I, in.Q, out.I);
+            out.Q = out.I;
+        }
         // RX output limiter, 2026-08-16 (user-reported: "RX
         // volume... when dragged right it distorts and clips" -
         // confirmed via direct instrumentation as real digital
@@ -13342,13 +13605,15 @@ void MainWindow::ProcessReceivedSamples(const std::vector<std::vector<IqSample>>
                 _rxDenoiser[0].Process(heard, IsVoiceMode(_rxDenoiseMode[0].load()));
                 thread_local std::vector<float> sliceMixed;
                 const std::vector<float>* speakerAudio = &heard;
-                if (_sliceBank && _sliceBank->AnyEnabled()) {
+                const bool slices = _sliceBank && _sliceBank->AnyEnabled();
+                if (slices) {
                     sliceMixed.assign(heard.begin(), heard.end());
                     _sliceBank->ProcessAndMix(in, sliceMixed);
                     for (float& v : sliceMixed) v = std::clamp(v, -1.0f, 1.0f);   // several loud stations at once must not overdrive the output
                     speakerAudio = &sliceMixed;
                 }
                 _replayBuffer.Push(heard);
+                _hfListener.Feed(out.I);   // as the other decoders: before NR3 / DFN, which are for speech
                 // While keyed, the recording carries what is being sent (TxProcessAndSend pushes it), not the receiver, so the timeline stays whole.
                 if (!_qsoRecorderUseRx2.load(std::memory_order_relaxed) && !QsoRecorderTakingTx()) _qsoRecorder.Push(heard);
                 if (_rx1BandLevelsWanted.load(std::memory_order_relaxed)) _rx1BandLevels.Process(out.I);   // animated RX1 Graphic EQ
@@ -13360,7 +13625,7 @@ void MainWindow::ProcessReceivedSamples(const std::vector<std::vector<IqSample>>
                     if (replayPlaying) _replayMixer.MixInto(mixed);
                     if (voiceSpeaking) _translationService->MixSpeechInto(mixed.data(), mixed.size());
                     EnqueueRxPlayback(mixed);
-                } else {
+                } else if (speakerAudio != &heard || _rxDenoiseMode[0].load() != 0 || !EnqueueFmStereo(heard, _wfmSide)) {
                     EnqueueRxPlayback(*speakerAudio);
                 }
                 {   // peak of what the speaker gets, for the RX audio level meter (decays, so a short peak stays readable)
@@ -13792,6 +14057,11 @@ void MainWindow::OnBandSelected(int index) {
     const Band* bandPtr = BandForComboIndex(index);
     if (!bandPtr) return;
     const auto& band = *bandPtr;
+    const bool vhf = index >= FirstVhfComboIndex();
+    if (vhf && band.DefaultHz > MaxTuneMhz() * 1e6) {
+        statusBar()->showMessage(QString("This radio only tunes to %1 MHz, so it cannot go to %2.").arg(MaxTuneMhz()).arg(band.Name), 6000);
+        return;
+    }
     // setText doesn't emit editingFinished, so this can't feed back into
     // OnFrequencyEditingFinished - no signal-blocking needed, unlike a
     // reciprocal band<->frequency sync would require (not implemented
@@ -13829,7 +14099,19 @@ void MainWindow::OnBandSelected(int index) {
     // their own real mode-change logic.
     bool wantLsb = IsLsbVoiceFrequency(band.DefaultHz);
     // Shortwave broadcast bands (the entries after the ham bands) are AM: a USB/LSB receiver moves to AM there.
-    const bool shortwave = index >= static_cast<int>(kBands.size());
+    const bool shortwave = index >= static_cast<int>(kBands.size()) && !vhf;
+    // The calling frequencies from 4 m up are FM. The mode in use before is put back on leaving them.
+    if (_rxModeCombo) {
+        const int now = _rxModeCombo->currentData().toInt();
+        const bool wantFm = vhf && band.DefaultHz >= 70'000'000;
+        if (wantFm && now != static_cast<int>(RxMode::Fm)) {
+            _rxModeBeforeVhf = now;
+            _rxModeCombo->setCurrentIndex(_rxModeCombo->findData(static_cast<int>(RxMode::Fm)));
+        } else if (!wantFm && _rxModeBeforeVhf >= 0) {
+            if (now == static_cast<int>(RxMode::Fm)) _rxModeCombo->setCurrentIndex(_rxModeCombo->findData(_rxModeBeforeVhf));
+            _rxModeBeforeVhf = -1;
+        }
+    }
     if (_rxModeCombo) {
         auto rxMode = static_cast<RxMode>(_rxModeCombo->currentData().toInt());
         if (shortwave && (rxMode == RxMode::Usb || rxMode == RxMode::Lsb)) {
@@ -16611,6 +16893,11 @@ hl2::gui::HudChoiceHooks MainWindow::MakeHudChoiceHooks() {
         for (size_t i = 1; i < kSwlBands.size(); ++i) names << kSwlBands[i].Name;
         return names;
     };
+    hooks.vhfNames = [](int) {
+        QStringList names;   // after the shortwave bands in the band combo
+        for (const auto& band : kVhfBands) names << band.Name;
+        return names;
+    };
     hooks.bandCurrent = [this](int rx) {
         QLineEdit* edit = rx == 2 ? _frequencyEdit2 : _frequencyEdit;
         bool ok = false;
@@ -16618,7 +16905,9 @@ hl2::gui::HudChoiceHooks MainWindow::MakeHudChoiceHooks() {
         if (!ok) return -1;
         const auto hz = static_cast<uint32_t>(std::llround(mhz * 1e6));
         const int ham = OcBandIndexForFreq(kBands, hz);
-        return ham >= 0 ? ham : ShortwaveComboIndexForFreq(hz);
+        if (ham >= 0) return ham;
+        const int vhf = VhfComboIndexForFreq(hz);
+        return vhf >= 0 ? vhf : ShortwaveComboIndexForFreq(hz);
     };
     hooks.bandSelect = [this](int rx, int index) {
         if (!_session || HudTransmitActive()) return;   // a band change moves the transmit frequency too: never while transmitting
@@ -16729,7 +17018,7 @@ hl2::gui::HudListHooks MainWindow::MakeHudListHooks() {
                 if (seenFav++ < firstFav) continue;
                 const int modeIndex = _rxModeCombo ? _rxModeCombo->findData(static_cast<int>(fav.Mode)) : -1;
                 add(td::FavoriteCells(slot, fav, modeIndex >= 0 ? _rxModeCombo->itemText(modeIndex) : QString()), {static_cast<double>(slot + 1), fav.FrequencyMhz, nan, nan}, slot, QString(),
-                    QString("%1|%2|%3|%4").arg(slot).arg(fav.FrequencyMhz).arg(static_cast<int>(fav.Mode)).arg(fav.Notes));
+                    QString("%1|%2|%3|%4|%5").arg(slot).arg(fav.FrequencyMhz).arg(static_cast<int>(fav.Mode)).arg(fav.Notes).arg(fav.ToMhz));
             }
         } else if (kind == 14) {   // Shortwave stations: the EiBi schedule, the broadcasts nearest the tuned receiver (all by frequency when it is not tuned yet)
             EnsureShortwaveSchedule();
@@ -16743,7 +17032,7 @@ hl2::gui::HudListHooks MainWindow::MakeHudListHooks() {
                 const int weekday = date.dayOfWeek() - 1;
                 const int minute = utc.time().hour() * 60 + utc.time().minute();
                 double lowKhz = 0.0, highKhz = 1e9;   // the band filter, when one is chosen
-                for (int b = static_cast<int>(kBands.size()); BandForComboIndex(b); ++b) {
+                for (int b = static_cast<int>(kBands.size()); b < FirstVhfComboIndex(); ++b) {
                     const Band* band = BandForComboIndex(b);
                     if (band->Name == query.band) {
                         lowKhz = band->LowHz / 1000.0;
@@ -16995,7 +17284,7 @@ hl2::gui::HudListHooks MainWindow::MakeHudListHooks() {
     hooks.remove = [this](int kind, int id) {
         if (kind != 7 || id < 0 || id >= static_cast<int>(_vfoFavorites.size())) return;
         const auto& favorite = _vfoFavorites[static_cast<size_t>(id)];
-        const QString what = favorite.FrequencyMhz > 0.0 ? tabledata::FormatFavoriteFrequency(favorite.FrequencyMhz) + " MHz" : QString("this favourite");
+        const QString what = favorite.FrequencyMhz > 0.0 ? tabledata::FavoriteFrequencyText(favorite) + " MHz" : QString("this favourite");
         if (QMessageBox::question(this, "VFO Favorites", QString("Delete %1?").arg(what)) == QMessageBox::Yes) ClearVfoFavorite(id);
     };
     hooks.rowMenu = [this](int kind, int id, const QPoint& globalPos) {
@@ -17112,7 +17401,7 @@ hl2::gui::HudListHooks MainWindow::MakeHudListHooks() {
         } else if (kind == 6) {
             if (id < 0 || id >= static_cast<int>(_digitalDecodeHistory.size())) return;
             const double hz = _digitalDecodeHistory[static_cast<size_t>(id)].freqHz;
-            if (hz >= 100'000.0 && hz <= 60'000'000.0) TouchTuneToFrequencyMhz(hz / 1e6);
+            if (hz >= 100'000.0 && hz <= TuningCeilingMhz() * 1'000'000.0) TouchTuneToFrequencyMhz(hz / 1e6);
         }
     };
     return hooks;
@@ -17225,7 +17514,7 @@ void MainWindow::ChangeWindowToHud(QWidget* target, const QString& key, int rx) 
         QSettings().setValue("quickSwr/mode", 1);
         if (_quickSwrStrip) _quickSwrStrip->hide();
     }
-    if (key == "beacon") window->hide();   // closing it would stop the listener, which the HUD goes on showing
+    if (key == "beacon" || key == "dab") window->hide();   // closing either would stop it, and the HUD goes on showing it
     else window->close();
 }
 
@@ -18948,6 +19237,11 @@ void MainWindow::TuneVfoFavorite(int slot) {
     if (!_session || !VfoFavorites::IsSlot(slot)) return;
     const auto& fav = _vfoFavorites[slot];
     if (fav.FrequencyMhz <= 0.0) return; // empty slot, no-op
+    // A VHF/UHF favourite must never reach a radio that stops at 60 MHz: it would land on some other frequency, and could transmit there.
+    if (fav.FrequencyMhz > TuningCeilingMhz()) {
+        statusBar()->showMessage(QString("Favourite %1 is above what the connected radio can tune to.").arg(slot + 1), 4000);
+        return;
+    }
 
     // Setting the combo's index fires OnRxModeChanged (which calls
     // _rx->SetMode) via the connection already made in BuildUi - no need
@@ -18955,6 +19249,15 @@ void MainWindow::TuneVfoFavorite(int slot) {
     // control in this class.
     int modeIndex = _rxModeCombo->findData(static_cast<int>(fav.Mode));
     if (modeIndex >= 0) _rxModeCombo->setCurrentIndex(modeIndex);
+
+    if (fav.ToMhz > 0.0) {   // a scan range: start scanning it; choosing the running one again stops it
+        const bool running = _rangeScan && VfoFavoriteScanActive() && _rangeFromHz == fav.FrequencyMhz * 1e6 && _rangeToHz == fav.ToMhz * 1e6;
+        StopVfoFavoriteScan(running ? "Range scan stopped." : "");
+        if (running) return;
+        StartRangeScan(fav.FrequencyMhz, fav.ToMhz, fav.StepKhz);
+        return;
+    }
+    if (_rangeScan) StopVfoFavoriteScan("Range scan stopped.");   // otherwise its next step would tune away again
 
     // setText doesn't emit editingFinished - same reasoning as
     // OnBandSelected's own remarks, so SetReceiverFrequency(1, ...) is
@@ -18971,6 +19274,8 @@ void MainWindow::StartVfoFavoriteScan() {
         QSettings settings;
         _vfoScanThresholdDbm = settings.value("vfoFavorites/scanThresholdDbm", -85.0).toDouble();
         _vfoScanHoldSeconds = settings.value("vfoFavorites/scanHoldSeconds", 4.0).toDouble();
+        _vfoScanMoveOn = settings.value("vfoFavorites/scanMoveOn", true).toBool();
+        _vfoScanSkip = false;
     }
     if (!_session || !_connected) {
         statusBar()->showMessage("VFO scan: connect to the radio first.", 4000);
@@ -18978,7 +19283,7 @@ void MainWindow::StartVfoFavoriteScan() {
         return;
     }
     int filled = 0;
-    for (const auto& fav : _vfoFavorites) filled += fav.FrequencyMhz > 0.0 ? 1 : 0;
+    for (const auto& fav : _vfoFavorites) filled += fav.FrequencyMhz > 0.0 && fav.ToMhz <= 0.0 && fav.FrequencyMhz <= TuningCeilingMhz() ? 1 : 0;
     if (filled < 2) {
         statusBar()->showMessage("VFO scan: add at least two favourites first.", 4000);
         if (_vfoScanButton) { const QSignalBlocker b(_vfoScanButton); _vfoScanButton->setChecked(false); }
@@ -18989,6 +19294,8 @@ void MainWindow::StartVfoFavoriteScan() {
         _vfoScanTimer->setInterval(200);
         connect(_vfoScanTimer, &QTimer::timeout, this, &MainWindow::OnVfoFavoriteScanTick);
     }
+    _rangeScan = false;
+    if (_rangeScanButton) { const QSignalBlocker b(_rangeScanButton); _rangeScanButton->setChecked(false); }
     _vfoScanRow = -1;
     _vfoScanSettleTicks = 0;
     _vfoScanHolding = false;
@@ -18996,9 +19303,41 @@ void MainWindow::StartVfoFavoriteScan() {
     statusBar()->showMessage("VFO scan started.", 3000);
 }
 
+void MainWindow::StartRangeScan(double fromMhz, double toMhz, double stepKhz) {
+    const auto refuse = [this](const QString& why) {
+        statusBar()->showMessage(why, 5000);
+        if (_rangeScanButton) { const QSignalBlocker b(_rangeScanButton); _rangeScanButton->setChecked(false); }
+    };
+    if (!_session || !_connected) return refuse("Range scan: connect to the radio first.");
+    if (!(toMhz > fromMhz) || !(stepKhz > 0.0)) return refuse("Range scan: \"To\" must be above \"From\".");
+    if (toMhz > MaxTuneMhz()) return refuse(QString("Range scan: this receiver only tunes to %1 MHz.").arg(MaxTuneMhz()));
+    if (!_vfoScanTimer) {
+        _vfoScanTimer = new QTimer(this);
+        _vfoScanTimer->setInterval(200);
+        connect(_vfoScanTimer, &QTimer::timeout, this, &MainWindow::OnVfoFavoriteScanTick);
+    }
+    QSettings settings;
+    _vfoScanThresholdDbm = settings.value("vfoFavorites/scanThresholdDbm", -85.0).toDouble();
+    _vfoScanHoldSeconds = settings.value("vfoFavorites/scanHoldSeconds", 4.0).toDouble();
+        _vfoScanMoveOn = settings.value("vfoFavorites/scanMoveOn", true).toBool();
+        _vfoScanSkip = false;
+    if (_vfoScanButton) { const QSignalBlocker b(_vfoScanButton); _vfoScanButton->setChecked(false); }
+    _rangeScan = true;
+    if (_rangeScanButton) { const QSignalBlocker b(_rangeScanButton); _rangeScanButton->setChecked(true); }
+    _rangeFromHz = fromMhz * 1e6;
+    _rangeToHz = toMhz * 1e6;
+    _rangeStepHz = stepKhz * 1e3;
+    _rangeAtHz = 0.0;
+    _vfoScanSettleTicks = 0;
+    _vfoScanHolding = false;
+    _vfoScanTimer->start();
+    statusBar()->showMessage("Range scan started.", 3000);
+}
+
 void MainWindow::StopVfoFavoriteScan(const QString& reason) {
     if (!VfoFavoriteScanActive()) return;
     _vfoScanTimer->stop();
+    if (_rangeScanButton) { const QSignalBlocker b(_rangeScanButton); _rangeScanButton->setChecked(false); }
     if (_vfoScanButton) { const QSignalBlocker b(_vfoScanButton); _vfoScanButton->setChecked(false); }
     if (!reason.isEmpty()) statusBar()->showMessage(reason, 4000);
 }
@@ -19007,24 +19346,40 @@ void MainWindow::OnVfoFavoriteScanTick() {
     if (!_connected || !_session) { StopVfoFavoriteScan("VFO scan stopped (radio disconnected)."); return; }
     if (_pttEngaged.load() || _tuning.load() || _twoTone.load()) { StopVfoFavoriteScan("VFO scan stopped (transmitting)."); return; }
     const double thresholdDbm = _vfoScanThresholdDbm;
-    const bool signalPresent = CurrentSignalDbm() >= thresholdDbm;
+    bool signalPresent = CurrentSignalDbm() >= thresholdDbm;
+    if (std::exchange(_vfoScanSkip, false)) {   // Next: leave this one now
+        signalPresent = false;
+        _vfoScanHolding = false;
+        _vfoScanSettleTicks = 0;
+    }
     if (_vfoScanSettleTicks > 0) { --_vfoScanSettleTicks; return; }   // let the meter settle after a retune
     const int holdTicks = static_cast<int>(_vfoScanHoldSeconds * 5.0);
     if (_vfoScanHolding) {
-        if (signalPresent) { _vfoScanHoldTicks = holdTicks; return; }
+        if (signalPresent && !_vfoScanMoveOn) { _vfoScanHoldTicks = holdTicks; return; }
         if (--_vfoScanHoldTicks > 0) return;
         _vfoScanHolding = false;
-    } else if (_vfoScanRow >= 0 && signalPresent) {
+    } else if (_rangeScan && _rangeAtHz > 0.0 && signalPresent) {
+        _vfoScanHolding = true;
+        _vfoScanHoldTicks = holdTicks;
+        statusBar()->showMessage(QString("Range scan: signal on %1 MHz.").arg(_rangeAtHz / 1e6, 0, 'f', 5), 3000);
+        return;
+    } else if (!_rangeScan && _vfoScanRow >= 0 && signalPresent) {
         _vfoScanHolding = true;
         _vfoScanHoldTicks = holdTicks;
         statusBar()->showMessage(QString("VFO scan: signal on favourite %1.").arg(_vfoFavoritesRowSlot[_vfoScanRow] + 1), 3000);
+        return;
+    }
+    if (_rangeScan) {
+        _rangeAtHz = (_rangeAtHz <= 0.0 || _rangeAtHz + _rangeStepHz > _rangeToHz + 0.5) ? _rangeFromHz : _rangeAtHz + _rangeStepHz;
+        TuneRx1ForBeacon(std::round(_rangeAtHz), false);
+        _vfoScanSettleTicks = 2;   // 0.4 s
         return;
     }
     // Next filled row after the current one, wrapping.
     for (int step = 1; step <= VfoFavorites::SlotCount; ++step) {
         const int row = (std::max(_vfoScanRow, -1) + step) % VfoFavorites::SlotCount;
         const int slot = _vfoFavoritesRowSlot[row];
-        if (_vfoFavorites[slot].FrequencyMhz <= 0.0) continue;
+        if (_vfoFavorites[slot].FrequencyMhz <= 0.0 || _vfoFavorites[slot].ToMhz > 0.0 || _vfoFavorites[slot].FrequencyMhz > TuningCeilingMhz()) continue;   // ranges are scanned on their own
         _vfoScanRow = row;
         TuneVfoFavorite(slot);
         if (_vfoFavoritesTable) _vfoFavoritesTable->selectRow(row);
@@ -19088,6 +19443,7 @@ void MainWindow::SaveVfoFavorite(int slot) {
     if (!ok || mhz <= 0.0) return;
 
     _vfoFavorites[slot].FrequencyMhz = mhz;
+    _vfoFavorites[slot].ToMhz = _vfoFavorites[slot].StepKhz = 0.0;   // a single frequency replaces a scan range
     _vfoFavorites[slot].Mode = static_cast<RxMode>(_rxModeCombo->currentData().toInt());
     VfoFavorites::Save(_vfoFavorites);
     RefreshVfoFavoriteRow(slot);
@@ -19098,6 +19454,19 @@ void MainWindow::ClearVfoFavorite(int slot) {
     _vfoFavorites[slot] = VfoFavoriteSlot{};
     VfoFavorites::Save(_vfoFavorites);
     RefreshVfoFavoriteRow(slot);
+}
+
+bool MainWindow::AddVfoFavoriteRange(double fromMhz, double toMhz, double stepKhz) {
+    if (!(fromMhz > 0.0) || !(toMhz > fromMhz) || !(stepKhz > 0.0) || !_rxModeCombo) return false;
+    for (int slot = 0; slot < VfoFavorites::SlotCount; ++slot) {
+        if (_vfoFavorites[slot].FrequencyMhz > 0.0) continue;
+        _vfoFavorites[slot] = VfoFavoriteSlot{fromMhz, static_cast<RxMode>(_rxModeCombo->currentData().toInt()),
+                                              ScanRangeNote(fromMhz, toMhz, stepKhz), toMhz, stepKhz};
+        VfoFavorites::Save(_vfoFavorites);
+        RefreshVfoFavoriteRow(slot);
+        return true;
+    }
+    return false;
 }
 
 bool MainWindow::SetVfoFavoriteFrequency(int slot, const QString& text) {
@@ -19112,8 +19481,10 @@ bool MainWindow::SetVfoFavoriteFrequency(int slot, const QString& text) {
     bool ok = false;
     double mhz = trimmed.toDouble(&ok);
     if (!ok || mhz <= 0.0) return false;
-    if (_hl2MaxRxFreqSpin && mhz > _hl2MaxRxFreqSpin->value()) mhz = _hl2MaxRxFreqSpin->value();
+    // An unchanged value is left alone, so editing the notes of a VHF favourite on an HF radio does not overwrite its frequency.
+    if (mhz > MaxTuneMhz() && std::abs(mhz - fav.FrequencyMhz) > 1e-6) mhz = MaxTuneMhz();
     const bool wasEmpty = fav.FrequencyMhz <= 0.0;
+    if (std::abs(mhz - fav.FrequencyMhz) > 1e-6) fav.ToMhz = fav.StepKhz = 0.0;
     fav.FrequencyMhz = mhz;
     // A favourite typed in fresh gets the usual voice sideband for that frequency; the operator can change it in the Mode column.
     if (wasEmpty) fav.Mode = IsLsbVoiceFrequency(static_cast<uint32_t>(std::llround(mhz * 1'000'000.0))) ? RxMode::Lsb : RxMode::Usb;
@@ -19145,7 +19516,7 @@ void MainWindow::RefreshVfoFavoriteRow(int slot) {
     }
     // The cells are editable; block the table's change signals so refreshing them does not look like the operator typing.
     const QSignalBlocker blocker(_vfoFavoritesTable);
-    _vfoFavoritesTable->item(row, 0)->setText(tabledata::FormatFavoriteFrequency(fav.FrequencyMhz));
+    _vfoFavoritesTable->item(row, 0)->setText(tabledata::FavoriteFrequencyText(fav));
     _vfoFavoritesTable->item(row, 2)->setText(fav.Notes);
     if (auto* combo = qobject_cast<QComboBox*>(_vfoFavoritesTable->cellWidget(row, 1))) {
         const QSignalBlocker comboBlocker(combo);
@@ -19165,8 +19536,8 @@ void MainWindow::OnFrequencyEditingFinished() {
     // this is the one path a user can type an arbitrary out-of-range value
     // into directly - without this the text box would keep showing a
     // frequency the radio was never actually tuned to.
-    if (_hl2MaxRxFreqSpin && mhz > _hl2MaxRxFreqSpin->value()) {
-        mhz = _hl2MaxRxFreqSpin->value();
+    if (mhz > MaxTuneMhz()) {
+        mhz = MaxTuneMhz();
         _frequencyEdit->setText(QString::number(mhz, 'f', 6));
     }
     uint32_t hz = static_cast<uint32_t>(std::llround(mhz * 1'000'000.0));
@@ -19811,6 +20182,11 @@ void MainWindow::ApplyPanelAccent() {
     if (_touchConsoleWindow) _touchConsoleWindow->ReapplyTheme();
     ReapplyPanelTheme(_youTubeChatWindow.get());
     ReapplyPanelTheme(_cameraWindow.get());
+    for (QWidget* receiver : {static_cast<QWidget*>(_dabWindow), static_cast<QWidget*>(_wideWindow), static_cast<QWidget*>(_hfWindow),
+                              static_cast<QWidget*>(_aircraftWindow), static_cast<QWidget*>(_shipWindow), static_cast<QWidget*>(_acarsWindow),
+                              static_cast<QWidget*>(_sensorWindow), static_cast<QWidget*>(_aprsWindow), static_cast<QWidget*>(_vdl2Window),
+                              static_cast<QWidget*>(_balloonWindow)})
+        ReapplyPanelTheme(receiver);
     ReapplyPanelTheme(_translationWindow.get());
     if (_settingsWindow) _settingsWindow->ReapplyFloatTheme();
     if (_logbookWindow) _logbookWindow->ReapplyTheme();   // also its Stats and Maps windows
@@ -20431,6 +20807,33 @@ void MainWindow::OnRx2VolumeChanged(int value) {
     if (_player2) _player2->SetVolume(static_cast<float>(hl2::gui::ComputeAudioTaperGain(value)));
 }
 
+// FM stereo: the receive path is mono, so the two channels are made here and go to their own stereo output. False: play mono.
+bool MainWindow::EnqueueFmStereo(std::span<const float> middle, std::span<const float> side) {
+    if (side.empty() || side.size() != middle.size() || !_wfmDemod.StereoHeard() || _asioDevice || !_player) return false;
+    if (_voiceKeyerRecording.load(std::memory_order_relaxed)) return true;
+    try {
+        if (!_wfmPlayer) {
+            const std::string device = QSettings().value("audio/outputDeviceId").toString().toStdString();
+            _wfmPlayer = std::make_unique<WasapiPlayer>(SampleRate, device, false, 2);
+            _wfmPlayer->SetCushion(0.1);
+        }
+        const float gain = _rxPlaybackGain.load(std::memory_order_relaxed);
+        std::vector<float> both(middle.size() * 2);
+        for (std::size_t k = 0; k < middle.size(); ++k) {
+            both[2 * k] = std::clamp(middle[k] + side[k], -1.0f, 1.0f);
+            both[2 * k + 1] = std::clamp(middle[k] - side[k], -1.0f, 1.0f);
+        }
+        _wfmPlayer->SetVolume(gain);
+        _wfmPlayer->EnqueueInterleaved(both);
+        _liveStreamer.PushAudio(LiveAudioSource::Rx1, middle);
+        _speakerLevel[0].Push(middle, gain, SteadyMs());
+    } catch (const std::exception&) {
+        _wfmPlayer.reset();   // no stereo output: carry on in mono
+        return false;
+    }
+    return true;
+}
+
 void MainWindow::EnqueueRxPlayback(std::span<const float> samples) {
     // Muted while a Voice Keyer clip is being recorded (user, 2026-10-18): incoming signals must not reach the microphone or the clip.
     // Only the speaker is muted; decoders, meters and the VAC feeds keep running.
@@ -20497,6 +20900,11 @@ MainWindow::TouchSnapshot MainWindow::TouchSnapshotNow() const {
 void MainWindow::TouchTuneToFrequencyMhz(double mhz) {
     // CAT and TCI clients can send any number: one past 32 bits of Hz would wrap round to some other frequency, transmit included.
     if (!_session || !(mhz > 0.0) || mhz > 4000.0) return;
+    // Spots, log entries and the web page can name VHF frequencies: never send one to a radio that stops at 60 MHz.
+    if (mhz > TuningCeilingMhz()) {
+        statusBar()->showMessage(QString("%1 MHz is above what the connected radio can tune to.").arg(mhz, 0, 'f', 4), 4000);
+        return;
+    }
     // Same setText+SetRx1Frequency pairing as OnBandSelected/
     // TuneVfoFavorite - setText alone doesn't emit editingFinished, so
     // the frequency push is explicit here too.
@@ -21026,9 +21434,10 @@ void MainWindow::TouchStepBand(int direction) {
     if (!_bandCombo || direction == 0) return;
     // Stepping stays inside its group: ham bands step among the ham bands, shortwave broadcast bands (the entries after them) among themselves.
     const int hamCount = static_cast<int>(kBands.size());
-    const bool inShortwave = _bandCombo->currentIndex() >= hamCount;
-    const int lowest = inShortwave ? hamCount : 0;
-    const int highest = inShortwave ? _bandCombo->count() - 1 : hamCount - 1;
+    const bool inVhf = _bandCombo->currentIndex() >= FirstVhfComboIndex();
+    const bool inShortwave = !inVhf && _bandCombo->currentIndex() >= hamCount;
+    const int lowest = inVhf ? FirstVhfComboIndex() : inShortwave ? hamCount : 0;
+    const int highest = inVhf ? _bandCombo->count() - 1 : inShortwave ? FirstVhfComboIndex() - 1 : hamCount - 1;
     int newIndex = std::clamp(_bandCombo->currentIndex() + (direction > 0 ? 1 : -1), lowest, highest);
     _bandCombo->setCurrentIndex(newIndex);
 }
@@ -21378,9 +21787,10 @@ void MidiComboKnob(QComboBox* combo, double fraction) {
 void MidiStepBand(QComboBox* combo, int direction) {
     if (!combo) return;
     const int hamCount = static_cast<int>(kBands.size());
-    const bool shortwave = combo->currentIndex() >= hamCount;
-    combo->setCurrentIndex(std::clamp(combo->currentIndex() + direction, shortwave ? hamCount : 0,
-                                      shortwave ? combo->count() - 1 : hamCount - 1));
+    const bool vhf = combo->currentIndex() >= FirstVhfComboIndex();
+    const bool shortwave = !vhf && combo->currentIndex() >= hamCount;
+    combo->setCurrentIndex(std::clamp(combo->currentIndex() + direction, vhf ? FirstVhfComboIndex() : shortwave ? hamCount : 0,
+                                      vhf ? combo->count() - 1 : shortwave ? FirstVhfComboIndex() - 1 : hamCount - 1));
 }
 } // namespace
 
@@ -22146,7 +22556,7 @@ void MainWindow::OnTuneToggled(bool checked) {
 // except by a direct user click on AntennaAnalyzerWindow's own Start Sweep
 // button - nothing here is scheduled, timed, or auto-started.
 void MainWindow::StartAntennaSweep(double startMhz, double stopMhz, double stepKhz, int dwellMs, bool quick) {
-    if (!_session || _pttEngaged.load() || _tuning.load() || _twoTone.load() || _antennaSweepActive) return;
+    if (!_session || _session->IsReceiveOnly() || _pttEngaged.load() || _tuning.load() || _twoTone.load() || _antennaSweepActive) return;
     if (!(stopMhz >= startMhz) || !(stepKhz > 0.0) || !(startMhz >= 0.1) || !(stopMhz <= 60.0)) return;   // also rejects NaN and anything outside the radio's range
 
     _antennaSweepFreqsHz.clear();
@@ -23067,7 +23477,8 @@ void MainWindow::TxProcessAndSend(std::vector<float>& chunk) {
     // being silently dropped the instant a key-up path's own
     // _pttEngaged/_tuning/_twoTone flag flips false.
     if (_pttEngaged.load() || _tuning.load() || _twoTone.load() || _txFadingOut.load()) {
-        if (_cwTxActive.load(std::memory_order_acquire)) {
+        // No key bits on a frequency the radio does not cover (the key itself is refused there; this covers the moment before it releases).
+        if (_cwTxActive.load(std::memory_order_acquire) && _session && _session->TxFrequencyCovered()) {
             _cwKeyScratch.resize(out.I.size());
             {
                 std::lock_guard keyLock(_cwKeyMutex);
@@ -23611,6 +24022,7 @@ void MainWindow::OnMeterTimerTick() {
         auto rx1Hz = static_cast<uint32_t>(std::llround(CurrentFrequencyMhz() * 1'000'000.0));
         int bandIdx = OcBandIndexForFreq(kBands, rx1Hz);
         if (bandIdx < 0) bandIdx = ShortwaveComboIndexForFreq(rx1Hz);
+        if (bandIdx < 0) bandIdx = VhfComboIndexForFreq(rx1Hz);
         if (bandIdx >= 0 && _bandCombo->currentIndex() != bandIdx) {
             _bandCombo->blockSignals(true);
             _bandCombo->setCurrentIndex(bandIdx);
@@ -23621,6 +24033,7 @@ void MainWindow::OnMeterTimerTick() {
         auto rx2Hz = static_cast<uint32_t>(std::llround(_frequencyEdit2->text().toDouble() * 1'000'000.0));
         int bandIdx2 = OcBandIndexForFreq(kBands, rx2Hz);
         if (bandIdx2 < 0) bandIdx2 = ShortwaveComboIndexForFreq(rx2Hz);
+        if (bandIdx2 < 0) bandIdx2 = VhfComboIndexForFreq(rx2Hz);
         if (bandIdx2 >= 0 && _bandCombo2->currentIndex() != bandIdx2) {
             _bandCombo2->blockSignals(true);
             _bandCombo2->setCurrentIndex(bandIdx2);
@@ -23836,6 +24249,13 @@ void MainWindow::OnMeterTimerTick() {
         double rawSAv = _rx->GetMeter(RxaMeterType::SAv);
         double sAv = rawSAv + static_cast<double>(_rxAttenuation) + kReferenceRxCalibrationOffsetDb;
         _sMeterBar->SetValue(sAv);
+        // SDRplay: each slice's own meter in the Slices window, calibrated as RX1's.
+        if (_sliceBank && _sdrPlaySlices && _slicesWindow && _slicesWindow->isVisible()) {
+            for (int i = 0; i < kSliceCount; ++i) {
+                const std::optional<double> raw = _sliceBank->SignalDb(i);
+                _slicesWindow->SetSignal(i, raw ? *raw + static_cast<double>(_rxAttenuation) + kReferenceRxCalibrationOffsetDb : -133.0);
+            }
+        }
         if (_rxAudioMeter) {
             // take the peak since the last read (the audio thread only raises it), and let the shown value fall away here
             _rxAudioShown = std::max(_rxAudioPeak.exchange(0.0f, std::memory_order_relaxed), _rxAudioShown * 0.7f);
@@ -25260,7 +25680,7 @@ void MainWindow::OnAtr1000ConnectionChanged(bool connected) {
     if (!_atr1000StatusLabel) return;
     _atr1000StatusLabel->setText(connected ? "ATR_Control.exe: Connected" : "ATR_Control.exe: Not connected");
     const bool running = _atr1000 && _atr1000->CurrentTuneState().Running;
-    _atr1000TuneButton->setEnabled(connected && !running);
+    _atr1000TuneButton->setEnabled(connected && !running && !(_session && _session->IsReceiveOnly()));
     _atr1000AbortButton->setEnabled(connected && running);
 }
 
@@ -25284,7 +25704,7 @@ void MainWindow::OnAtr1000TuneStateChanged() {
     if (!_atr1000TuneButton) return;
     const bool connected = _atr1000 && _atr1000->IsConnected();
     const bool running = _atr1000 && _atr1000->CurrentTuneState().Running;
-    _atr1000TuneButton->setEnabled(connected && !running);
+    _atr1000TuneButton->setEnabled(connected && !running && !(_session && _session->IsReceiveOnly()));
     _atr1000AbortButton->setEnabled(connected && running);
 }
 
@@ -25992,6 +26412,171 @@ void MainWindow::OnFreqReadoutPlacementToggled(bool onSpectrum) {
     // Fires from the checkbox's own settings restore before the RX windows exist; they read the saved value themselves when built.
     if (_rx1Window) _rx1Window->ApplyFrequencyReadoutPlacement(onSpectrum);
     if (_rx2Window) _rx2Window->ApplyFrequencyReadoutPlacement(onSpectrum);
+}
+
+} // namespace hl2::gui
+
+namespace hl2::gui {
+
+void MainWindow::EnsureDabWindow() {
+    if (!hl2::gui::ReceiverInstalled(hl2::gui::kRadioTypeSdrPlay)) return;   // also a window left open before SDRplay support was taken out
+    if (!_dabWindow) {
+        _dabWindow = new hl2::gui::DabWindow(this);
+        // The main readout follows the DAB channel, only while DAB has the radio the main window would be using.
+        _dabWindow->SetFrequencyHook([this](double hz) {
+            const bool own = QSettings().value("radio/type", 0).toInt() == 6 && !_connected;
+            if (_vfoDisplay) _vfoDisplay->ShowElsewhereHz(own ? hz : 0.0);
+        });
+        _dabWindow->SetRadioHooks(
+            [this] {
+                if (QSettings().value("radio/type", 0).toInt() != 6 || (_connectWorkerDone.load() && !_session)) return false;   // only the SDRplay is in DAB's way
+                Disconnect();
+                return true;
+            },
+            // Queued, so that nothing reconnects while the program is closing.
+            [this] { QTimer::singleShot(0, this, [this] { if (!_session && _connectButton && _connectButton->isEnabled()) OnConnectClicked(); }); });
+    }
+}
+
+void MainWindow::ShowDabWindow() {
+    EnsureDabWindow();
+    if (!_dabWindow) return;
+    if (_freeDvEnabled.load()) ToggleFreeDvMode();   // as with any other mode, DAB leaves FreeDV
+    _dabWindow->show();
+    _dabWindow->raise();
+    _dabWindow->activateWindow();
+}
+
+void MainWindow::ShowTrackWindow(int kind) {
+    if (!hl2::gui::ReceiverInstalled(hl2::gui::kRadioTypeSdrPlay)) return;
+    auto*& window = kind == 6 ? _balloonWindow : kind == 1 ? _shipWindow : kind == 2 ? _acarsWindow : kind == 3 ? _sensorWindow : kind == 4 ? _aprsWindow : kind == 5 ? _vdl2Window : _aircraftWindow;
+    if (!window) {
+        window = new hl2::gui::AircraftWindow(static_cast<hl2::gui::AircraftWindow::Kind>(kind), this);
+        window->SetRadioHooks(
+            [this] {
+                if (QSettings().value("radio/type", 0).toInt() != 6 || (_connectWorkerDone.load() && !_session)) return false;   // only the SDRplay is in the way
+                Disconnect();
+                return true;
+            },
+            [this] { QTimer::singleShot(0, this, [this] { if (!_session && _connectButton && _connectButton->isEnabled()) OnConnectClicked(); }); });
+    }
+    if (kind == 6) window->SuggestBalloonFrequency(CurrentFrequencyMhz());   // found with Wide Spectrum, say
+    window->show();
+    window->raise();
+    window->activateWindow();
+}
+
+void MainWindow::ShowWideViewWindow() {
+    if (!_wideWindow) {
+        WideViewLink link;
+        link.want = [this](bool on) {
+            if (!_connected || !_session || !_session->IsSdrPlay()) return false;
+            _session->SetWideView(on);
+            return true;
+        };
+        link.take = [this](double& centreHz, double& spanHz, std::vector<float>& db) {
+            return _connected && _session && _session->TakeWideView(centreHz, spanHz, db);
+        };
+        link.listeningMhz = [this] { return CurrentFrequencyMhz(); };
+        link.tune = [this](double mhz) { TouchTuneToFrequencyMhz(mhz); };
+        link.look = [this] {
+            WideViewLook look;
+            look.peakHold = _peakHoldCheck && _peakHoldCheck->isChecked();
+            look.noiseFloor = _noiseFloorCheck && _noiseFloorCheck->isChecked();
+            look.waterfallAgc = !_waterfallAgcCheck || _waterfallAgcCheck->isChecked();
+            look.threeD = !UsingDirect3D11GpuBackend() && _waterfall3DEnabledCheck && _waterfall3DEnabledCheck->isChecked();
+            if (_spectrumWidget) look.spectrumRangeDb = _spectrumWidget->MaxDb() - _spectrumWidget->MinDb();
+            if (_waterfallWidget) look.waterfallRangeDb = _waterfallWidget->HighDb() - _waterfallWidget->LowDb();
+            return look;
+        };
+        link.style3D = [this](Waterfall3DWidget& view) {
+            if (_waterfall3DQualityCombo) view.SetQuality(Waterfall3DQualityFromInt(_waterfall3DQualityCombo->currentData().toInt()));
+            if (_waterfall3DMeshStyleCombo) view.SetMeshStyle(Waterfall3DMeshStyleFromInt(_waterfall3DMeshStyleCombo->currentData().toInt()));
+            if (_waterfall3DCameraCombo) view.SetCamera(Waterfall3DCameraFromInt(_waterfall3DCameraCombo->currentData().toInt()));
+            if (_waterfall3DHistoryDepthSpin) view.SetHistoryDepthRows(_waterfall3DHistoryDepthSpin->value());
+            if (_waterfall3DGainSlider) view.SetHeightScale(_waterfall3DGainSlider->value() / 100.0f);
+            if (_waterfall3DFloorLiftSlider) view.SetFloorLift(_waterfall3DFloorLiftSlider->value() / 100.0f);
+            if (_waterfall3DHazeSlider) view.SetHaze(_waterfall3DHazeSlider->value() / 100.0f);
+            if (_waterfall3DWallsCheck) view.SetShowWalls(_waterfall3DWallsCheck->isChecked());
+            if (_waterfall3DSmoothingCheck) view.SetSmoothingEnabled(_waterfall3DSmoothingCheck->isChecked());
+            view.SetGridColour(AccentColor(HologramAccentName(1)));
+        };
+        link.addScope = [this](QBoxLayout* layout, QPushButton* button) {
+            AddAudioScopeStrip(layout, button, _rx1ScopeBuffer, _txScopeBuffer, QStringLiteral("Wide"));
+        };
+        _wideWindow = new WideViewWindow(this, std::move(link));
+    }
+    _wideWindow->show();
+    _wideWindow->raise();
+    _wideWindow->activateWindow();
+}
+
+void MainWindow::ShowHfWeatherWindow() {
+    if (!_hfWindow) {
+        _hfWindow = new HfWeatherWindow(this, _hfListener, [this](double mhz) {
+            TouchTuneToFrequencyMhz(mhz);
+            TouchSetRxMode(hl2::wdsp::RxMode::Usb);
+        });
+    }
+    _hfWindow->show();
+    _hfWindow->raise();
+    _hfWindow->activateWindow();
+}
+
+void MainWindow::ShowDigitalVoiceWindow() {
+    if (!_dvWindow) {
+        _dvWindow = new QDialog(this);
+        _dvWindow->setWindowTitle(hl2::dv::kWindowTitle);
+        auto* layout = new QVBoxLayout(_dvWindow);
+        auto* row = new QHBoxLayout();
+        layout->addLayout(row);
+        auto* mode = new QComboBox(_dvWindow);
+        mode->addItem("Off");
+        if (hl2::dv::kHasDmr) mode->addItem("DMR", static_cast<int>(hl2::dv::Mode::Dmr));
+        mode->addItem("D-STAR", static_cast<int>(hl2::dv::Mode::Dstar));
+        mode->setToolTip(QString(hl2::dv::kHasDmr ? "Decode RX1 as DMR or D-STAR digital voice." : "Decode RX1 as D-STAR digital voice.") +
+                         " Tune RX1 to the channel first. While this is on, you hear the decoded voice instead of the normal audio.");
+        auto* invert = new QCheckBox("Inverted (DMR)", _dvWindow);
+        invert->setToolTip("Try this if a strong DMR signal is never found.");
+        row->addWidget(new QLabel("Mode", _dvWindow));
+        row->addWidget(mode);
+        row->addWidget(invert);
+        invert->setVisible(hl2::dv::kHasDmr);   // it only affects DMR
+        row->addStretch();
+        auto* status = new QLabel(_dvWindow);
+        layout->addWidget(status);
+        auto* note = new QLabel(QString("Receive only. %1D-STAR callsigns are not shown.").arg(hl2::dv::kHasDmr ? "Encrypted transmissions cannot be played. " : ""), _dvWindow);
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        const auto apply = [this, mode, invert, status] {
+            std::lock_guard lock(_dvMutex);
+            _dvDecoder.Stop();
+            status->setText("Off");
+            if (mode->currentIndex() == 0) return;
+            const auto chosen = static_cast<hl2::dv::Mode>(mode->currentData().toInt());
+            status->setText(_dvDecoder.Start(chosen, invert->isChecked()) ? "Searching for a signal..." : "This build has no digital voice decoder.");
+        };
+        connect(mode, &QComboBox::currentIndexChanged, _dvWindow, apply);
+        connect(invert, &QCheckBox::toggled, _dvWindow, apply);
+        connect(_dvWindow, &QDialog::finished, mode, [mode] { mode->setCurrentIndex(0); });   // closing the window turns it off
+        auto* timer = new QTimer(_dvWindow);
+        connect(timer, &QTimer::timeout, _dvWindow, [this, mode, status] {
+            if (mode->currentIndex() == 0 || !_dvDecoder.Running()) return;
+            switch (_dvDecoder.CurrentStatus()) {
+                case hl2::dv::Status::Searching: status->setText("Searching for a signal..."); break;
+                case hl2::dv::Status::DmrVoice: status->setText("DMR: receiving voice"); break;
+                case hl2::dv::Status::DmrData: status->setText("DMR: signal found (no voice at the moment)"); break;
+                case hl2::dv::Status::DstarVoice:
+                case hl2::dv::Status::DstarHeader: status->setText("D-STAR: receiving voice"); break;
+            }
+        });
+        timer->start(250);
+        status->setText("Off");
+        _dvWindow->resize(360, _dvWindow->sizeHint().height());
+    }
+    _dvWindow->show();
+    _dvWindow->raise();
+    _dvWindow->activateWindow();
 }
 
 } // namespace hl2::gui

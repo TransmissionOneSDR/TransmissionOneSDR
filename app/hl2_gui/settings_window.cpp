@@ -11,6 +11,8 @@
 #include <QScreen>
 #include <QApplication>
 #include <QSignalBlocker>
+#include <QStandardItemModel>
+#include "radio_link.hpp"
 #include <QMenu>
 #include <QAction>
 #include "video_background.hpp"
@@ -590,6 +592,7 @@ void SettingsWindow::BuildUi() {
     QTabWidget* receiveTabs = makeCategory("Receive");
     QTabWidget* displayTabs = makeCategory("Display");
     QTabWidget* devicesTabs = makeCategory("Connections");
+    _mainWindow->_transmitSettingsPage = transmitTabs->parentWidget();
 
     BuildTxTab(transmitTabs);
     BuildFmTab(transmitTabs);
@@ -11159,13 +11162,27 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
     // radio/p2DspClockHz, radio/p2RateKsps, radio/p2RxAntenna, radio/p2TxTesting and radio/p2TxDriveLimit; all apply the next time you Connect.
     {
         auto* typeRow = new QWidget(generalGroup);
-        auto* typeLayout = new QHBoxLayout(typeRow);
+        auto* typeLayout = new QVBoxLayout(typeRow);
         typeLayout->setContentsMargins(0, 0, 0, 0);
         auto* typeCombo = new QComboBox(typeRow);
         typeCombo->addItem("Hermes Lite 2", 0);
         typeCombo->addItem("ANAN / Brick 3 / TRX Duo (Protocol 2)", 1);
         typeCombo->addItem("ANAN (Protocol 1, receive only)", 2);
         typeCombo->addItem("Brick 2 SDR (Protocol 2, TESTING)", 3);
+        typeCombo->addItem("RX-888 Mk II (USB, receive only, TESTING)", 4);
+        typeCombo->addItem("RTL-SDR dongle (USB, receive only, TESTING)", 5);
+        typeCombo->addItem("SDRplay RSP1A / RSP2 (USB, receive only, TESTING)", 6);
+        // A receiver whose helper was not installed cannot be picked; its settings below are greyed out too.
+        if (auto* items = qobject_cast<QStandardItemModel*>(typeCombo->model())) {
+            for (int i = 0; i < items->rowCount(); ++i) {
+                if (ReceiverInstalled(typeCombo->itemData(i).toInt())) continue;
+                items->item(i)->setEnabled(false);
+                items->item(i)->setForeground(QColor(110, 110, 110));   // the app's style draws a disabled entry like the others
+                typeCombo->setItemText(i, typeCombo->itemText(i) + " - not installed");
+            }
+        }
+        typeCombo->setToolTip("Which radio Connect looks for. Applies when you next connect. SDRplay also needs \"SDRplay support\" ticked in the installer "
+                              "and SDRplay's Hardware API from sdrplay.com.");
         auto* clockCombo = new QComboBox(typeRow);
         clockCombo->addItem("122.88 MHz clock (ANAN)", 122'880'000.0);
         clockCombo->addItem("125 MHz clock (TRX Duo 125M)", 125'000'000.0);
@@ -11231,17 +11248,177 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
             }
             QSettings().setValue("radio/type", typeCombo->currentData().toInt());
             enableForType();
+            _mainWindow->ApplyReceiverOnlyUi();
+            _mainWindow->ApplySdrPlayViews();
         });
         connect(clockCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), clockCombo, [clockCombo](int) {
             QSettings().setValue("radio/p2DspClockHz", clockCombo->currentData().toDouble());
         });
-        typeLayout->addWidget(typeCombo, 1);
-        typeLayout->addWidget(clockCombo);
-        typeLayout->addWidget(rateCombo);
-        typeLayout->addWidget(antennaCombo);
+        typeLayout->addWidget(typeCombo);
+        auto* typeExtras = new QHBoxLayout();
+        for (QComboBox* combo : {clockCombo, rateCombo, antennaCombo}) typeExtras->addWidget(combo);
+        typeExtras->addStretch();
+        typeLayout->addLayout(typeExtras);
         hl2Form->addRow("Radio type:", typeRow);
         hl2Form->addRow("Protocol 2 transmit:", txRow);
         ShowAsParamRows({{txLimitSpin, "P2 drive limit", " %", ParamKind::Gain}});
+
+        // RX-888 (2026-12-22): the firmware file it is sent after plugging in, and its gain amplifier setting.
+        auto* rxRow = new QWidget(generalGroup);
+        auto* rxLines = new QVBoxLayout(rxRow);
+        rxLines->setContentsMargins(0, 0, 0, 0);
+        auto* rxLayout = new QHBoxLayout();
+        auto* rxSecond = new QHBoxLayout();
+        rxLines->addLayout(rxLayout);
+        rxLines->addLayout(rxSecond);
+        auto* firmwareEdit = new QLineEdit(radioSettings.value("radio/rx888Firmware").toString(), rxRow);
+        firmwareEdit->setReadOnly(true);
+        firmwareEdit->setPlaceholderText("SDDC_FX3.img not chosen");
+        firmwareEdit->setToolTip("RX-888 only: the firmware file SDDC_FX3.img, sent to the receiver each time it has been unplugged. Needs \"RX-888 support\" ticked in the installer.");
+        auto* firmwareButton = new QPushButton("Choose...", rxRow);
+        firmwareButton->setToolTip("Choose the RX-888 firmware file SDDC_FX3.img.");
+        auto* vgaSpin = new QSpinBox(rxRow);
+        vgaSpin->setRange(0, 255);
+        vgaSpin->setPrefix("Amplifier ");
+        vgaSpin->setValue(radioSettings.value("radio/rx888Vga", 146).toInt());
+        vgaSpin->setToolTip("RX-888 only: the gain amplifier setting (0-255). Above 127 is its high gain range. Applies when you next connect.");
+        rxLayout->addWidget(firmwareEdit, 1);
+        rxLayout->addWidget(firmwareButton);
+        rxSecond->addWidget(vgaSpin);
+        rxSecond->addStretch();
+        connect(firmwareButton, &QPushButton::clicked, firmwareButton, [firmwareButton, firmwareEdit] {
+            const QString file = QFileDialog::getOpenFileName(firmwareButton->window(), "RX-888 firmware", firmwareEdit->text(), "Firmware (*.img)");
+            if (file.isEmpty()) return;
+            firmwareEdit->setText(file);
+            QSettings().setValue("radio/rx888Firmware", file);
+        });
+        connect(vgaSpin, &QSpinBox::valueChanged, vgaSpin, [](int v) { QSettings().setValue("radio/rx888Vga", v); });
+        hl2Form->addRow("RX-888:", rxRow);
+
+        // RTL-SDR (2026-12-22): its library, tuner gain, frequency correction and antenna power.
+        auto* rtlRow = new QWidget(generalGroup);
+        auto* rtlLines = new QVBoxLayout(rtlRow);
+        rtlLines->setContentsMargins(0, 0, 0, 0);
+        auto* rtlLayout = new QHBoxLayout();
+        auto* rtlSecond = new QHBoxLayout();
+        rtlLines->addLayout(rtlLayout);
+        rtlLines->addLayout(rtlSecond);
+        auto* libraryEdit = new QLineEdit(radioSettings.value("radio/rtlLibrary").toString(), rtlRow);
+        libraryEdit->setReadOnly(true);
+        libraryEdit->setPlaceholderText("rtlsdr.dll in the rtlsdr folder");
+        libraryEdit->setToolTip("RTL-SDR only: the library rtlsdr.dll (the RTL-SDR Blog 64-bit one). Needs \"RTL-SDR support\" ticked in the installer. Applies when you next connect.");
+        auto* libraryButton = new QPushButton("Choose...", rtlRow);
+        libraryButton->setToolTip("Choose the RTL-SDR library rtlsdr.dll. Only choose a file from a source you trust: it is a program.");
+        auto* gainSpin = new QSpinBox(rtlRow);
+        gainSpin->setRange(0, 50);
+        gainSpin->setPrefix("Gain ");
+        gainSpin->setSuffix(" dB");
+        gainSpin->setValue(radioSettings.value("radio/rtlGainDb", 30).toInt());
+        gainSpin->setToolTip("RTL-SDR only: tuner gain with the gain control fully up; lower it if the overload warning shows. Applies when you next connect.");
+        auto* ppmSpin = new QSpinBox(rtlRow);
+        ppmSpin->setRange(-200, 200);
+        ppmSpin->setSuffix(" ppm");
+        ppmSpin->setValue(radioSettings.value("radio/rtlPpm", 0).toInt());
+        ppmSpin->setToolTip("RTL-SDR only: frequency correction, if stations appear slightly off frequency. Applies when you next connect.");
+        auto* biasCheck = new QCheckBox("Bias tee (power)", rtlRow);
+        biasCheck->setChecked(radioSettings.value("radio/rtlBiasTee", false).toBool());
+        biasCheck->setToolTip("RTL-SDR only: puts power on the antenna socket for an active antenna or amplifier. Leave OFF unless yours needs it: "
+                              "it can damage equipment that does not expect power. Applies when you next connect.");
+        rtlLayout->addWidget(libraryEdit, 1);
+        rtlLayout->addWidget(libraryButton);
+        rtlSecond->addWidget(gainSpin);
+        rtlSecond->addWidget(ppmSpin);
+        rtlSecond->addWidget(biasCheck);
+        rtlSecond->addStretch();
+        connect(libraryButton, &QPushButton::clicked, libraryButton, [libraryButton, libraryEdit] {
+            const QString file = QFileDialog::getOpenFileName(libraryButton->window(), "RTL-SDR library", libraryEdit->text(), "Library (rtlsdr.dll *.dll)");
+            if (file.isEmpty()) return;
+            libraryEdit->setText(file);
+            QSettings().setValue("radio/rtlLibrary", file);
+        });
+        connect(gainSpin, &QSpinBox::valueChanged, gainSpin, [](int v) { QSettings().setValue("radio/rtlGainDb", v); });
+        connect(ppmSpin, &QSpinBox::valueChanged, ppmSpin, [](int v) { QSettings().setValue("radio/rtlPpm", v); });
+        connect(biasCheck, &QCheckBox::toggled, biasCheck, [](bool on) { QSettings().setValue("radio/rtlBiasTee", on); });
+        hl2Form->addRow("RTL-SDR:", rtlRow);
+
+        // SDRplay (2026-12-22): gain, the RSP2's antenna socket, frequency correction and antenna power.
+        auto* playRow = new QWidget(generalGroup);
+        auto* playLines = new QVBoxLayout(playRow);
+        playLines->setContentsMargins(0, 0, 0, 0);
+        auto* playLayout = new QHBoxLayout();
+        auto* playSecond = new QHBoxLayout();
+        playLines->addLayout(playLayout);
+        playLines->addLayout(playSecond);
+        auto* playThird = new QHBoxLayout();   // one line could not hold all the boxes without cutting their names short
+        playLines->addLayout(playThird);
+        const auto playSpin = [&radioSettings, playRow, playLayout](const char* key, int low, int high, int standard, const char* prefix,
+                                                                    const char* suffix, const char* tip) {
+            auto* spin = new QSpinBox(playRow);
+            spin->setRange(low, high);
+            spin->setPrefix(prefix);
+            spin->setSuffix(suffix);
+            spin->setValue(radioSettings.value(key, standard).toInt());
+            spin->setToolTip(tip);
+            connect(spin, &QSpinBox::valueChanged, spin, [key](int v) { QSettings().setValue(key, v); });
+            playLayout->addWidget(spin);
+        };
+        playSpin("radio/sdrplayGainReduction", 20, 59, 40, "Reduce gain ", " dB",
+                 "SDRplay only: IF gain reduction with the gain control fully up. Raise it if the overload warning shows. Applies when you next connect.");
+        playSpin("radio/sdrplayLnaState", 0, 9, 3, "LNA ", "",
+                 "SDRplay only: the front-end amplifier step. 0 is the most sensitive; higher numbers cope better with strong signals. Applies when you next connect.");
+        playSpin("radio/sdrplayPpm", -200, 200, 0, "", " ppm",
+                 "SDRplay only: frequency correction, if stations appear slightly off frequency. Applies when you next connect.");
+        auto* playAntenna = new QComboBox(playRow);
+        playAntenna->addItem("Antenna A", 0);
+        playAntenna->addItem("Antenna B", 1);
+        playAntenna->addItem("Hi-Z", 2);
+        playAntenna->setCurrentIndex(std::max(0, playAntenna->findData(radioSettings.value("radio/sdrplayAntenna", 0).toInt())));
+        playAntenna->setToolTip("RSP2 only: which antenna socket to listen on. Applies when you next connect.");
+        connect(playAntenna, QOverload<int>::of(&QComboBox::currentIndexChanged), playAntenna, [playAntenna](int) {
+            QSettings().setValue("radio/sdrplayAntenna", playAntenna->currentData().toInt());
+        });
+        auto* playBias = new QCheckBox("Bias tee (power)", playRow);
+        playBias->setChecked(radioSettings.value("radio/sdrplayBiasTee", false).toBool());
+        playBias->setToolTip("SDRplay only: puts power on the antenna socket for an active antenna or amplifier. Leave OFF unless yours needs it: "
+                             "it can damage equipment that does not expect power. Applies when you next connect.");
+        connect(playBias, &QCheckBox::toggled, playBias, [](bool on) { QSettings().setValue("radio/sdrplayBiasTee", on); });
+        playLayout->addStretch();
+        playSecond->addWidget(playAntenna);
+        playSecond->addWidget(playBias);
+        const auto playFilter = [&radioSettings, playRow, playThird](const char* key, const QString& text, const QString& tip) {
+            auto* box = new QCheckBox(text, playRow);
+            box->setChecked(radioSettings.value(key, false).toBool());
+            box->setToolTip(tip);
+            connect(box, &QCheckBox::toggled, box, [key](bool on) { QSettings().setValue(key, on); });
+            playThird->addWidget(box);
+        };
+        {
+            auto* stereo = new QCheckBox("FM stereo", playRow);
+            stereo->setChecked(radioSettings.value("radio/fmStereo", true).toBool());
+            stereo->setToolTip("SDRplay only: plays broadcast FM in stereo when the station sends it. Untick for less hiss on a weak station. "
+                               "Noise reduction and slices play in mono.");
+            connect(stereo, &QCheckBox::toggled, stereo, [](bool on) { QSettings().setValue("radio/fmStereo", on); });
+            playThird->addWidget(stereo);
+        }
+        playFilter("radio/sdrplayFmNotch", "FM filter",
+                   "SDRplay only (not the RSP1): cuts strong FM broadcast stations that can swamp other reception. It stays off while you "
+                   "listen to FM. Applies when you next connect.");
+        playFilter("radio/sdrplayDabNotch", "DAB filter",
+                   "SDRplay RSP1A and RSP1B only: cuts strong DAB signals that can swamp other reception. It stays off while you listen to "
+                   "DAB. Applies when you next connect.");
+        playSecond->addStretch();
+        playThird->addStretch();
+        hl2Form->addRow("SDRplay:", playRow);
+        rxRow->setEnabled(ReceiverInstalled(kRadioTypeRx888));
+        rtlRow->setEnabled(ReceiverInstalled(kRadioTypeRtlSdr));
+        playRow->setEnabled(ReceiverInstalled(kRadioTypeSdrPlay));
+        for (QWidget* row : {rxRow, rtlRow, playRow}) {
+            for (QSpinBox* spin : row->findChildren<QSpinBox*>()) {
+                const QString longest = spin->prefix() + QString::number(spin->minimum() < 0 ? spin->minimum() : spin->maximum()) + spin->suffix();
+                spin->setMinimumWidth(spin->fontMetrics().horizontalAdvance(longest) + 56);   // 56: the arrows and the frame
+            }
+        }
+        for (QComboBox* combo : {typeCombo, clockCombo, rateCombo, antennaCombo, playRow->findChild<QComboBox*>()}) combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     }
 
     // TX Latency / PTT Hang - real HL2 gateware register 0x17, see

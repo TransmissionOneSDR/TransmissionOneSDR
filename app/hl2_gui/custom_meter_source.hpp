@@ -34,6 +34,8 @@ struct HudChoiceHooks {
     // Shortwave broadcast bands: shown as one "SW" button with a menu (like the receiver panel). Menu entry j is band index bandNames().size() + j
     // for bandCurrent / bandSelect.
     std::function<QStringList(int rx)> shortwaveNames;
+    // VHF/UHF bands: a "V/UHF" button with a menu, after "SW". Menu entry k is band index bandNames().size() + shortwaveNames().size() + k.
+    std::function<QStringList(int rx)> vhfNames;
     std::function<QStringList(int rx)> modeNames;
     std::function<int(int rx)> modeCurrent;
     std::function<void(int rx, int index)> modeSelect;

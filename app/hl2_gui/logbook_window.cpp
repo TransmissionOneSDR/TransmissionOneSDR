@@ -32,6 +32,8 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSplitter>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
@@ -542,7 +544,14 @@ void LogbookWindow::BuildUi() {
     formOuterLayout->addWidget(buttonRow);
     formOuterLayout->addStretch();
 
-    splitter->addWidget(formGroup);
+    // The entry form scrolls, so the window can be made shorter than the form (2026-12-22, user: the long windows did not fit).
+    auto* formScroll = new QScrollArea(splitter);
+    formScroll->setWidgetResizable(true);
+    formScroll->setFrameShape(QFrame::NoFrame);
+    formScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    formScroll->setWidget(formGroup);
+    formScroll->setMinimumWidth(formGroup->minimumSizeHint().width() + formScroll->verticalScrollBar()->sizeHint().width());
+    splitter->addWidget(formScroll);
 
     // --- Table (right) ---
     auto* tableGroup = new QWidget(splitter);

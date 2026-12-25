@@ -51,6 +51,13 @@ endif()
 
 enable_testing()
 
+# DMR voice may be covered by a patent until May 2028. Configure a public build with -DHL2_DMR_VOICE=OFF: its decoder is then
+# not compiled at all. D-STAR stays.
+option(HL2_DMR_VOICE "Include the DMR voice decoder" OFF)
+if(NOT HL2_DMR_VOICE)
+    add_compile_definitions(HL2_NO_DMR)
+endif()
+
 add_subdirectory(third_party/wdsp)
 
 # codec2 / FreeDV, 2026-09-03 - see third_party/README.md for provenance
@@ -133,6 +140,8 @@ if(MSVC)
   include(InstallRequiredSystemLibraries)
 endif()
 
+add_subdirectory(sdrplay_helper)
+add_subdirectory(usb_helpers)
 add_subdirectory(src)
 add_subdirectory(tests)
 add_subdirectory(tools/radio_smoke_test)
@@ -376,6 +385,9 @@ install(DIRECTORY "$<TARGET_FILE_DIR:hl2_gui>/"
     PATTERN "DeepFilterNet3_onnx.tar.gz" EXCLUDE
     PATTERN "librade.dll" EXCLUDE   # the prebuilt RADE V1 library, replaced by the build from source on 2026-12-05
     PATTERN "CMakeFiles" EXCLUDE
+    PATTERN "sdrplay" EXCLUDE   # the receiver helpers are their own optional components, below
+    PATTERN "rtlsdr" EXCLUDE
+    PATTERN "rx888" EXCLUDE
 )
 
 # The phone app (installer/phone) is NOT packaged (2026-12-10, user: it is not ready for public use). Do not add it back unless asked.
@@ -425,6 +437,27 @@ endforeach()
 
 # Wisdo m files are NOT included in installer - app regenerates on first run
 # This ensures fresh WDSP computation cache is created per user's hardware
+
+# SDRplay support (2026-12-22): the separate helper program, offered as an optional component, unticked by default.
+if(TARGET t1_sdrplay_helper)
+    install(TARGETS t1_sdrplay_helper RUNTIME DESTINATION bin/sdrplay COMPONENT opt_sdrplay)
+    install(FILES sdrplay_helper/LICENSE sdrplay_helper/README.md DESTINATION bin/sdrplay COMPONENT opt_sdrplay)
+    set(CPACK_COMPONENT_OPT_SDRPLAY_DISPLAY_NAME "SDRplay support (RSP receivers)")
+    set(CPACK_COMPONENT_OPT_SDRPLAY_DESCRIPTION "A separate helper program for SDRplay RSP receivers. Tick it if you have one. You also need SDRplay's Hardware API from sdrplay.com.")
+    set(CPACK_COMPONENT_OPT_SDRPLAY_DISABLED ON)
+endif()
+
+# RTL-SDR and RX-888 support: the same arrangement, a helper program each, unticked by default.
+install(TARGETS t1_rtlsdr_helper RUNTIME DESTINATION bin/rtlsdr COMPONENT opt_rtlsdr)
+install(FILES usb_helpers/README.md DESTINATION bin/rtlsdr COMPONENT opt_rtlsdr)
+set(CPACK_COMPONENT_OPT_RTLSDR_DISPLAY_NAME "RTL-SDR support")
+set(CPACK_COMPONENT_OPT_RTLSDR_DESCRIPTION "A separate helper program for RTL-SDR dongles. Tick it if you have one. You also need the RTL-SDR Blog rtlsdr.dll, which is not included.")
+set(CPACK_COMPONENT_OPT_RTLSDR_DISABLED ON)
+install(TARGETS t1_rx888_helper RUNTIME DESTINATION bin/rx888 COMPONENT opt_rx888)
+install(FILES usb_helpers/README.md DESTINATION bin/rx888 COMPONENT opt_rx888)
+set(CPACK_COMPONENT_OPT_RX888_DISPLAY_NAME "RX-888 support")
+set(CPACK_COMPONENT_OPT_RX888_DESCRIPTION "A separate helper program for the RX-888 receiver. Tick it if you have one. You also need its firmware file SDDC_FX3.img, which is not included.")
+set(CPACK_COMPONENT_OPT_RX888_DISABLED ON)
 
 # The installer's file name says which edition it is: the one with the SDR receivers (their helpers are in this tree) or without.
 set(CPACK_PACKAGE_FILE_NAME "Transmission One SDR-${PROJECT_VERSION}-win64")

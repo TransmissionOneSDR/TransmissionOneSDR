@@ -102,6 +102,11 @@ class QBoxLayout;
 #include "hl2/protocol/radio_session.hpp"
 #include "hl2/beacon/beacon_listener.hpp"
 #include "radio_link.hpp"
+namespace hl2::gui { class DabWindow; }
+namespace hl2::gui { class AircraftWindow; }
+#include "hl2/audio/wfm_demod.hpp"
+#include "hl2/hf/listener.hpp"
+#include "hl2/dv/voice_decoder.hpp"
 #include "hl2/protocol/swr_trip_monitor.hpp"
 #include "hl2/protocol/tx_frame_sender.hpp"
 #include "hl2/protocol/tx_safety_timer.hpp"
@@ -483,6 +488,30 @@ public:
     /// The live-translation service (also used by the Logbook's "Dictate note"); never null after construction.
     [[nodiscard]] TranslationService* TranslationServicePtr() const { return _translationService.get(); }
     [[nodiscard]] double CurrentFrequencyMhz() const;
+    /// The highest frequency that may be typed in: Settings' Max RX Freq, or the dongle's own top with an RTL-SDR connected.
+    [[nodiscard]] double MaxTuneMhz() const;
+    /// The top of the display and entry boxes for the connected receiver (60 MHz for everything but the VHF/UHF ones).
+    [[nodiscard]] double TuningCeilingMhz() const;
+    void ApplyTuningCeiling();
+    std::atomic<bool> _wfmRx1{false};   // RX1 is in broadcast FM: its audio comes from _wfmDemod, not WDSP
+    hl2::audio::WfmDemodulator _wfmDemod;   // receive thread only
+    std::atomic<bool> _fmStereo{false};     // FM stereo wanted (SDRplay); set from the UI once a second
+    std::atomic<bool> _fmStereoHeard{false};
+    std::vector<float> _wfmSide;            // (L-R)/2 of the block being played; receive thread only
+    std::unique_ptr<hl2::audio::WasapiPlayer> _wfmPlayer;   // the speaker feed while stereo plays; receive thread only
+    [[nodiscard]] bool EnqueueFmStereo(std::span<const float> middle, std::span<const float> side);
+    std::mutex _dvMutex;                    // the decoder is started by the window and fed by the receive thread
+    hl2::dv::VoiceDecoder _dvDecoder;       // DMR / D-STAR: while it runs, RX1's audio is the decoded voice
+    QDialog* _dvWindow = nullptr;
+    void ShowDigitalVoiceWindow();
+    hl2::hf::Listener _hfListener;          // weather fax and NAVTEX; fed by the receive thread
+    QDialog* _hfWindow = nullptr;
+    void ShowHfWeatherWindow();
+    QDialog* _wideWindow = nullptr;
+    void ShowWideViewWindow();
+    void ShowDabWindow();
+    void EnsureDabWindow();
+    void ShowTrackWindow(int kind);   // 0 aircraft, 1 ships, 2 aircraft messages, 3 sensors, 4 APRS, 5 VDL2, 6 weather balloons
     [[nodiscard]] double CurrentFrequency2Mhz() const;   // RX2's frequency in MHz (0 when unknown)
     [[nodiscard]] hl2::wdsp::RxMode CurrentRxMode() const;
     [[nodiscard]] int CurrentVolumePercent() const;
@@ -1556,6 +1585,9 @@ private:
     // _rx2EnabledCheck via OnRx2EnabledToggled (not by this method itself).
     void ShowRx1Window();
     void ShowRx2Window();
+    void ApplySdrPlayViews();     // RX1's volume row and the slices' extras while the SDRplay is chosen
+    void KeepSdrPlaySlicesInSpan();
+    void ApplyReceiverOnlyUi();   // no transmit controls while a receiver-only radio is chosen
     void ShowTxMetersWindow();
     void ShowTxPowerSwrWindow();   // the radio fwd power / SWR (HL2) / amp fwd power meters in their own window
     void ShowRxMetersWindow();
@@ -1948,6 +1980,11 @@ private:
     std::unique_ptr<FreeDvReporterWindow> _freeDvReporterWindow;
     std::unique_ptr<CfcConfigWindow> _cfcConfigWindow;
     std::unique_ptr<TxMetersWindow> _txMetersWindow;
+    bool _receiverOnlyUi = false;                    // see ApplyReceiverOnlyUi
+    bool _sdrPlaySlices = false;                     // the slices in use are the SDRplay's own, saved apart from the other radios'
+    QTimer* _sliceRetuneTimer = nullptr;
+    QWidget* _transmitSettingsPage = nullptr;        // Settings > Transmit
+    QList<QPointer<QWidget>> _hiddenForReceiver;     // transmit windows put away while a receiver is chosen
     std::unique_ptr<RxMetersWindow> _rxMetersWindow;
     std::unique_ptr<RxSpotsWindow> _rxSpotsWindow;
     std::unique_ptr<DigitalDecodesWindow> _digitalDecodesWindow;
@@ -2243,6 +2280,7 @@ private:
     QPushButton* _rxFilterFitButton = nullptr;
     QComboBox* _bandCombo = nullptr;
     QLineEdit* _frequencyEdit = nullptr;
+    int _rxModeBeforeVhf = -1;   // RX1's mode before a VHF/UHF band switched it to FM
     // Tuning step, 2026-08-15 (user: "add a step option for tuning") -
     // sets the mouse-wheel step size over the spectrum/waterfall (both
     // RX1 and RX2 - a single shared preference, not per-receiver radio
@@ -3818,7 +3856,23 @@ private:
     double _vfoScanHoldSeconds = 4.0;
     int _vfoScanHoldTicks = 0;   // ticks left to stay on a channel after its signal drops
     bool _vfoScanHolding = false;
+    bool _vfoScanMoveOn = true;   // leave after "Wait" seconds even if the signal is still there (broadcast stations never stop)
+    bool _vfoScanSkip = false;    // the Next button
     QPushButton* _vfoScanButton = nullptr;
+    // Range scan (2026-12-22): the same scan stepping through frequencies instead of favourites, mainly for VHF/UHF.
+    void StartRangeScan(double fromMhz, double toMhz, double stepKhz);
+    bool AddVfoFavoriteRange(double fromMhz, double toMhz, double stepKhz);   // false when the values are wrong or every row is in use
+    QPushButton* _rangeScanButton = nullptr;
+    bool _rangeScan = false;
+    hl2::gui::DabWindow* _dabWindow = nullptr;
+    hl2::gui::AircraftWindow* _aircraftWindow = nullptr;
+    hl2::gui::AircraftWindow* _shipWindow = nullptr;
+    hl2::gui::AircraftWindow* _acarsWindow = nullptr;
+    hl2::gui::AircraftWindow* _sensorWindow = nullptr;
+    hl2::gui::AircraftWindow* _aprsWindow = nullptr;
+    hl2::gui::AircraftWindow* _vdl2Window = nullptr;
+    hl2::gui::AircraftWindow* _balloonWindow = nullptr;
+    double _rangeFromHz = 0.0, _rangeToHz = 0.0, _rangeStepHz = 0.0, _rangeAtHz = 0.0;
 
     // Antenna Switch (ESP32) - independent of the radio's own
     // connection, constructed unconditionally at MainWindow startup

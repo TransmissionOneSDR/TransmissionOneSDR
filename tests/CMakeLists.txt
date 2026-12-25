@@ -171,6 +171,7 @@ add_executable(hl2_tests
     # rather than the real registry (QTemporaryDir, QtCore-only).
     gui/operator_profile_tests.cpp
     ../app/hl2_gui/operator_profile.cpp
+    gui/tx_limits_tests.cpp
     gui/window_reset_tests.cpp
     ../app/hl2_gui/window_reset.cpp
     gui/saved_layouts_tests.cpp
@@ -261,6 +262,20 @@ add_executable(hl2_tests
     # own remarks in src/CMakeLists.txt.
     stream/stream_tests.cpp
     rx888/rx888_tests.cpp
+    rtlsdr/rtlsdr_tests.cpp
+    sdrplay/sdrplay_tests.cpp
+    sonde/rs41_tests.cpp
+    helper/helper_tests.cpp
+    dab/dab_tests.cpp
+    dv/dv_tests.cpp
+    adsb/adsb_tests.cpp
+    ais/ais_tests.cpp
+    rds/rds_tests.cpp
+    acars/acars_tests.cpp
+    vdl2/vdl2_tests.cpp
+    aprs/aprs_tests.cpp
+    hf/hf_tests.cpp
+    sensors/sensor_tests.cpp
     wspr/wspr_message_tests.cpp
     wspr/wspr_fec_tests.cpp
     wspr/wspr_modulator_tests.cpp
@@ -308,7 +323,7 @@ add_executable(hl2_tests
 target_include_directories(hl2_tests PRIVATE "${CMAKE_SOURCE_DIR}/app/hl2_gui")
 
 set_target_properties(hl2_tests PROPERTIES AUTOMOC ON)   # obs_mic.hpp is a QObject (the OBS microphone test links its source)
-target_link_libraries(hl2_tests PRIVATE hl2_protocol hl2_flex trx_duo_protocol hl2_protocol2 hl2_wdsp hl2_hardware hl2_tci hl2_cat hl2_audio hl2_logbook hl2_dxcluster hl2_freedv hl2_translate hl2_ft8 hl2_jtty hl2_wspr hl2_jt hl2_stream hl2_rx888 hl2_rade hl2_midi Qt6::Core Qt6::Gui Qt6::Network mf mfplat mfreadwrite mfuuid strmiids propsys ole32 Catch2::Catch2WithMain)
+target_link_libraries(hl2_tests PRIVATE hl2_protocol hl2_flex trx_duo_protocol hl2_protocol2 hl2_wdsp hl2_hardware hl2_tci hl2_cat hl2_audio hl2_logbook hl2_dxcluster hl2_freedv hl2_translate hl2_ft8 hl2_jtty hl2_wspr hl2_jt hl2_stream hl2_rx888 hl2_rtlsdr hl2_sdrplay hl2_dab hl2_dv hl2_adsb hl2_ais hl2_vdl2 hl2_sensors hl2_rade hl2_midi Qt6::Core Qt6::Gui Qt6::Network mf mfplat mfreadwrite mfuuid strmiids propsys ole32 Catch2::Catch2WithMain)
 target_compile_definitions(hl2_tests PRIVATE HL2_LOUPEDECK_ASSETS="${CMAKE_SOURCE_DIR}/installer/loupedeck")
 target_compile_definitions(hl2_tests PRIVATE HL2_DEEPFILTER_DLL=L"${CMAKE_SOURCE_DIR}/third_party/deepfilter/deep_filter_ladspa.dll")
 if(MSVC)
@@ -392,7 +407,7 @@ catch_discover_tests(hl2_tests TEST_SPEC "[radio_session],[deepfilter]" PROPERTI
 
 # Widget-level tests (2026-11-07): they drive REAL Qt widgets, so they need QApplication
 # and Qt6::Widgets - which hl2_tests deliberately does not link. Kept as its own small executable, built from just the two sources it tests.
-find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets)
 add_executable(hl2_widget_tests
     widgets/tx_profile_tone_tests.cpp
     widgets/pulse_highlight_tests.cpp
@@ -460,6 +475,16 @@ add_executable(hl2_widget_tests
     widgets/world_clock_tests.cpp
     widgets/front_guard_tests.cpp
     widgets/whole_text_tests.cpp
+    widgets/dab_view_tests.cpp
+    ../app/hl2_gui/dab_view.cpp
+    widgets/wide_view_tests.cpp
+    ../app/hl2_gui/wide_view_window.cpp
+    ../app/hl2_gui/wide_view_window.hpp
+    ../app/hl2_gui/spectrum_widget.cpp
+    ../app/hl2_gui/spectrum_widget.hpp
+    ../app/hl2_gui/video_background.cpp
+    ../app/hl2_gui/video_background.hpp
+    ../app/hl2_gui/spectrum_data_layer.cpp
     widgets/monitor_spot_colour_tests.cpp
     widgets/slice_mute_tests.cpp
     widgets/cross_needle_meter_tests.cpp
@@ -484,6 +509,8 @@ add_executable(hl2_widget_tests
     ../app/hl2_gui/loupedeck_layout.cpp
     ../app/hl2_gui/loupedeck_layout_window.cpp
     ../app/hl2_gui/waterfall_widget.cpp
+    ../app/hl2_gui/waterfall_3d_widget.cpp
+    ../app/hl2_gui/waterfall_3d_widget.hpp
     ../app/hl2_gui/waterfall_3d_decor.cpp
     ../app/hl2_gui/window_options_menu.cpp
     ../app/hl2_gui/spectrum_rows_overlay.cpp
@@ -519,12 +546,12 @@ add_executable(hl2_widget_tests
 )
 set_target_properties(hl2_widget_tests PROPERTIES AUTOMOC ON)
 target_include_directories(hl2_widget_tests PRIVATE "${CMAKE_SOURCE_DIR}/app/hl2_gui" "${CMAKE_SOURCE_DIR}/include")
-target_link_libraries(hl2_widget_tests PRIVATE hl2_logbook Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Network Catch2::Catch2WithMain)
+target_link_libraries(hl2_widget_tests PRIVATE hl2_logbook Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Network Qt6::OpenGL Qt6::OpenGLWidgets Catch2::Catch2WithMain)
 if(WIN32)
-    target_link_libraries(hl2_widget_tests PRIVATE iphlpapi)
+    target_link_libraries(hl2_widget_tests PRIVATE iphlpapi mf mfplat mfreadwrite mfuuid propsys ole32)
 endif()
 if(WIN32)
-    foreach(_qt Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
+    foreach(_qt Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets)
         add_custom_command(TARGET hl2_widget_tests POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:${_qt}> "$<TARGET_FILE_DIR:hl2_widget_tests>"
             COMMENT "Copying ${_qt}'s runtime DLL next to hl2_widget_tests.exe")
@@ -547,3 +574,27 @@ target_compile_definitions(hl2_widget_tests PRIVATE HL2_SETTINGS_WINDOW_SOURCE="
 
 target_compile_definitions(hl2_widget_tests PRIVATE HL2_MAIN_WINDOW_SOURCE="${CMAKE_SOURCE_DIR}/app/hl2_gui/main_window.cpp"
     HL2_MAIN_WINDOW_VOICE_SOURCE="${CMAKE_SOURCE_DIR}/app/hl2_gui/main_window_voice.cpp")
+
+if(TARGET dab_cmdline)
+    add_custom_command(TARGET hl2_tests PRE_LINK COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/build/vcpkg_dab/x64-windows/bin/faad-2.dll" "${CMAKE_SOURCE_DIR}/third_party/fftw/win64/libfftw3f-3.dll" "$<TARGET_FILE_DIR:hl2_tests>")
+endif()
+
+# RTL-SDR and RX-888: a pretend helper for the program's side.
+add_executable(t1_usb_fake_helper helper/fake_helper.cpp ${CMAKE_SOURCE_DIR}/usb_helpers/server.cpp)
+target_include_directories(t1_usb_fake_helper PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/usb_helpers ${CMAKE_SOURCE_DIR}/sdrplay_helper)
+target_link_libraries(hl2_tests PRIVATE hl2_helper)
+target_compile_definitions(hl2_tests PRIVATE HL2_FAKE_USB_HELPER="$<TARGET_FILE:t1_usb_fake_helper>")
+add_dependencies(hl2_tests t1_usb_fake_helper)
+
+# SDRplay: the helper's own code, and a pretend helper for the program's side.
+if(TARGET t1_sdrplay_helper)
+    add_executable(t1_sdrplay_fake_helper sdrplay/fake_helper.cpp ${CMAKE_SOURCE_DIR}/sdrplay_helper/server.cpp ${CMAKE_SOURCE_DIR}/sdrplay_helper/device.cpp)
+    target_include_directories(t1_sdrplay_fake_helper PRIVATE ${CMAKE_SOURCE_DIR}/sdrplay_helper)
+    target_include_directories(t1_sdrplay_fake_helper SYSTEM PRIVATE "${SDRPLAY_INCLUDE_DIR}")
+    target_sources(hl2_tests PRIVATE ${CMAKE_SOURCE_DIR}/sdrplay_helper/device.cpp)
+    target_include_directories(hl2_tests PRIVATE ${CMAKE_SOURCE_DIR}/sdrplay_helper)
+    target_include_directories(hl2_tests SYSTEM PRIVATE "${SDRPLAY_INCLUDE_DIR}")
+    target_compile_definitions(hl2_tests PRIVATE HL2_HAVE_SDRPLAY HL2_SDRPLAY_FAKE_HELPER="$<TARGET_FILE:t1_sdrplay_fake_helper>")
+    add_dependencies(hl2_tests t1_sdrplay_fake_helper)
+endif()

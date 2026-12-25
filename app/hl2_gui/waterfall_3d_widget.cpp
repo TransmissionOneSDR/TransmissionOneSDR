@@ -349,6 +349,7 @@ void Waterfall3DWidget::SetupMesh() {
 }
 
 void Waterfall3DWidget::SetQuality(Waterfall3DQuality quality) {
+    if (quality == _quality) return;   // the mesh is already this one
     _quality = quality;
     auto dims = ResolveMeshDimensions(quality);
     _meshRows = dims.rows;
