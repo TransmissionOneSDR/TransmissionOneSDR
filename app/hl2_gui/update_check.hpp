@@ -10,7 +10,7 @@
 namespace hl2::gui {
 
 /// The GitHub repository the checker asks, as "owner/name". Empty would make the menu item say it is not set up.
-inline constexpr const char* kUpdateRepo = "transmission1sdr-debug/TransmissionOneSDR";
+inline constexpr const char* kUpdateRepo = "TransmissionOneSDR/TransmissionOneSDR";
 
 struct LatestRelease {
     bool valid = false;
