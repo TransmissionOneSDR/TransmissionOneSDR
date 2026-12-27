@@ -7,6 +7,9 @@
 
 #ifdef HL2_HAVE_WHISPER
 #include <whisper.h>
+#ifndef _WIN32
+#include <ggml-backend.h>
+#endif
 #endif
 
 namespace hl2::translate {
@@ -139,6 +142,10 @@ std::shared_ptr<ISpeechRecognizer> LoadWhisperRecognizer(const std::string& mode
     whisper_context_params cparams = whisper_context_default_params();
     // Use the graphics card when this build has a GPU backend (Vulkan) and one is present; otherwise, or if the card
     // cannot load the model, fall back to the processor.
+#ifndef _WIN32
+    static const bool loaded = (ggml_backend_load_all(), true);   // Ubuntu keeps ggml's back ends in separate libraries: once is enough
+    (void)loaded;
+#endif
     cparams.use_gpu = true;
     whisper_context* context = whisper_init_from_file_with_params(modelPath.c_str(), cparams);
     if (!context) {

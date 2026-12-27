@@ -13,7 +13,7 @@ constexpr char kGroupProperty[] = "viewMenuGroup";
 
 const std::vector<ViewMenuEntry>& ViewMenuLayout() {
     static const std::vector<ViewMenuEntry> layout{
-        {"Show RX2", {}}, {"Slices", {}}, {"Wide Spectrum (SDRplay)", {}}, {"Settings", {}}, {"VFO Favorites", {}}, {"Meters", {"RX Meters", "TX Meters", "Cross-needle Power and SWR", "CPU and Network Monitor"}}, {"Logbook", {}}, {"DX Spots", {}},
+        {"Show RX2", {}}, {"Slices", {}}, {"Settings", {}}, {"VFO Favorites", {}}, {"Meters", {"RX Meters", "TX Meters", "Cross-needle Power and SWR", "CPU and Network Monitor"}}, {"Logbook", {}}, {"DX Spots", {}},
         {"PureSignal", {}}, {"-", {}},
         {"Audio and Voice", {"RX1 Graphic EQ", "TX Graphic EQ", "TX Audio Check", "Voice Keyer", "-", "Instant Replay", "Voice Control", "Audio Interface Panel", "-",
                              "Live Translation", "Live Captions"}},

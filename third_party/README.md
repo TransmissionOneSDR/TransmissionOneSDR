@@ -40,6 +40,9 @@ Local patches carried on top of upstream (re-check on the next update):
 - `iobuffs.c`: `dexchange` copies the block's input before releasing a blocking (`bfo`) caller (2026-12-17, ours). Released
   first, the caller could overwrite the input ring during the copy: a rare click. Transmit always uses `bfo`.
 
+- `analyzer.c`: `DestroyAnalyzer` waits for FFT work still running before it frees memory (2026-12-26, ours). Upstream only
+  waits in `SetAnalyzer`.
+
 If WDSP ever needs updating again, re-copy `Source/` from a newer
 `OpenHPSDR-wdsp` checkout and re-apply the patches above.
 

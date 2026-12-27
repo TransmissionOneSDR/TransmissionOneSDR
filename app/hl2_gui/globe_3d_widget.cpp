@@ -17,6 +17,8 @@
 #include <QOpenGLFunctions>
 #include <QPainter>
 #include <QSettings>
+#include <QHash>
+#include <QImage>
 #include <QTimer>
 #include <QVector2D>
 #include <QVector3D>
@@ -1261,7 +1263,17 @@ void Globe3DWidget::paintGL() {
             float screenY = (1.0f - (ndcY * 0.5f + 0.5f)) * static_cast<float>(height());
 
             QPointF labelPos(screenX + kDxSpotLabelOffsetPx * 0.5f + 3, screenY - kDxSpotLabelOffsetPx * 0.5f - 2);
+#ifdef Q_OS_LINUX
+            // The flag font stores each flag as a small PNG, unpacked again every time it is measured or drawn (it was the
+            // globe's own largest cost on Linux, 2026-12-27), so each label is measured, and each flag drawn, only once.
+            static QHash<QString, QRect> labelRects;
+            if (labelRects.size() > 4000) labelRects.clear();
+            auto measured = labelRects.constFind(s.label);
+            if (measured == labelRects.constEnd()) measured = labelRects.insert(s.label, fm.boundingRect(s.label));
+            QRectF textRect = QRectF(*measured).translated(labelPos);
+#else
             QRectF textRect = QRectF(fm.boundingRect(s.label)).translated(labelPos);
+#endif
             candidates.push_back({labelPos, textRect, &s, prominence});
         }
         std::sort(candidates.begin(), candidates.end(),
@@ -1288,9 +1300,32 @@ void Globe3DWidget::paintGL() {
             // as fixed color bitmaps that ignore QPainter's pen entirely.
             // A normal font for the callsign sidesteps that; see
             // DxSpotPoint::flag's own header remarks.
+#ifdef Q_OS_LINUX
+            qreal flagAdvance = 0.0;
+            if (!c.spot->flag.isEmpty()) {
+                static QHash<QString, std::pair<QImage, qreal>> flags;   // QImage: safe to keep until the program ends
+                const qreal ratio = devicePixelRatioF();
+                const QString key = c.spot->flag + QString::number(ratio);
+                auto drawn = flags.constFind(key);
+                if (drawn == flags.constEnd()) {
+                    const int advance = fm.horizontalAdvance(c.spot->flag);
+                    QImage image((QSizeF(advance + 2, fm.height()) * ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+                    image.setDevicePixelRatio(ratio);
+                    image.fill(Qt::transparent);
+                    QPainter once(&image);
+                    once.setFont(_dxLabelFont);
+                    once.drawText(QPointF(0, fm.ascent()), c.spot->flag);
+                    once.end();
+                    drawn = flags.insert(key, {image, advance});
+                }
+                painter.drawImage(c.pos - QPointF(0, fm.ascent()), drawn->first);
+                flagAdvance = drawn->second;
+            }
+#else
             painter.setFont(_dxLabelFont);
             painter.drawText(c.pos, c.spot->flag);
             qreal flagAdvance = c.spot->flag.isEmpty() ? 0.0 : fm.horizontalAdvance(c.spot->flag);
+#endif
             painter.setFont(_dxCallsignFont);
             painter.setPen(QColor("#39ff14"));
             painter.drawText(c.pos + QPointF(flagAdvance, 0), QString::fromStdString(c.spot->call));

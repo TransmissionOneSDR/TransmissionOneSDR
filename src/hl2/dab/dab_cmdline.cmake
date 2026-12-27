@@ -47,19 +47,28 @@ set(DAB_SOURCES
     ${DABLIB}/src/support/tii_table.cpp
     ${DABLIB}/src/support/viterbi-spiral/viterbi-spiral.cpp
     ${DABLIB}/src/support/viterbi-spiral/spiral-sse.c)
-set(DAB_FFTW "${CMAKE_SOURCE_DIR}/third_party/fftw/win64")
-add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fftw3f.lib"
-    COMMAND "${CMAKE_AR}" /nologo "/def:${DAB_FFTW}/libfftw3f-3.def" /machine:x64 "/out:${CMAKE_CURRENT_BINARY_DIR}/fftw3f.lib"
-    DEPENDS "${DAB_FFTW}/libfftw3f-3.def" VERBATIM)
-add_custom_target(dab_fftw_import DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/fftw3f.lib")
+if(WIN32)
+    set(DAB_FFTW "${CMAKE_SOURCE_DIR}/third_party/fftw/win64")
+    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fftw3f.lib"
+        COMMAND "${CMAKE_AR}" /nologo "/def:${DAB_FFTW}/libfftw3f-3.def" /machine:x64 "/out:${CMAKE_CURRENT_BINARY_DIR}/fftw3f.lib"
+        DEPENDS "${DAB_FFTW}/libfftw3f-3.def" VERBATIM)
+    add_custom_target(dab_fftw_import DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/fftw3f.lib")
+endif()
 find_package(ZLIB REQUIRED)
 add_library(dab_cmdline STATIC ${DAB_SOURCES})
-add_dependencies(dab_cmdline dab_fftw_import)
 target_include_directories(dab_cmdline
     PUBLIC "${DABCMD}" "${DABLIB}/includes" "${DABLIB}" "${DABLIB}/includes/support"
     PRIVATE "${DABLIB}/includes/ofdm" "${DABLIB}/includes/backend" "${DABLIB}/includes/backend/audio" "${DABLIB}/includes/backend/data"
         "${DABLIB}/includes/backend/data/mot" "${DABLIB}/includes/backend/data/journaline" "${DABLIB}/includes/support/viterbi-spiral"
-        "${DABLIB}/src/support/viterbi-spiral" "${DAB_FFTW}" "${DAB_FAAD}/include")
+        "${DABLIB}/src/support/viterbi-spiral")
 target_compile_definitions(dab_cmdline PUBLIC DAB_API_STATIC=1 _USE_MATH_DEFINES NOMINMAX PRIVATE SSE_AVAILABLE DEBUG_ENABLED=0)
-target_compile_options(dab_cmdline PRIVATE /w)   # not our code
-target_link_libraries(dab_cmdline PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/fftw3f.lib" "${DAB_FAAD}/lib/faad.lib" ZLIB::ZLIB)
+target_compile_options(dab_cmdline PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)   # not our code
+if(WIN32)
+    add_dependencies(dab_cmdline dab_fftw_import)
+    target_include_directories(dab_cmdline PRIVATE "${DAB_FFTW}" "${DAB_FAAD}/include")
+    target_link_libraries(dab_cmdline PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/fftw3f.lib" "${DAB_FAAD}/lib/faad.lib" ZLIB::ZLIB)
+else()
+    find_package(Threads REQUIRED)
+    target_include_directories(dab_cmdline PRIVATE "${DAB_FFTW_INCLUDE}" "${DAB_FAAD_INCLUDE}")
+    target_link_libraries(dab_cmdline PUBLIC "${DAB_FFTWF_LIBRARY}" "${DAB_FAAD_LIBRARY}" ZLIB::ZLIB Threads::Threads)
+endif()

@@ -1,3 +1,4 @@
+#include <cstddef>
 #include "hl2/wspr/wspr_symbols.hpp"
 
 namespace hl2::wspr {

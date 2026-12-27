@@ -1,5 +1,6 @@
 #include "log_upload.hpp"
 
+#include <QStandardPaths>
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -77,6 +78,9 @@ QString FindTqslExecutable() {
     for (const QString& c : candidates) {
         if (QFileInfo::exists(c)) return c;
     }
+#ifndef _WIN32
+    return QStandardPaths::findExecutable("tqsl");   // Linux: installed as a normal program
+#endif
     return {};
 }
 

@@ -12,5 +12,5 @@ add_library(sensors_core STATIC hl2/sensors/sensors_core.c
 target_include_directories(sensors_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/hl2/sensors"
     PRIVATE "${RTL433}/include")
-target_compile_definitions(sensors_core PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE strcasecmp=_stricmp strncasecmp=_strnicmp)
-target_compile_options(sensors_core PRIVATE /w)   # mostly not our code
+target_compile_definitions(sensors_core PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE $<$<C_COMPILER_ID:MSVC>:strcasecmp=_stricmp> $<$<C_COMPILER_ID:MSVC>:strncasecmp=_strnicmp>)
+target_compile_options(sensors_core PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)   # mostly not our code

@@ -11181,8 +11181,13 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
                 typeCombo->setItemText(i, typeCombo->itemText(i) + " - not installed");
             }
         }
+#ifdef Q_OS_WIN
         typeCombo->setToolTip("Which radio Connect looks for. Applies when you next connect. SDRplay also needs \"SDRplay support\" ticked in the installer "
                               "and SDRplay's Hardware API from sdrplay.com.");
+#else
+        typeCombo->setToolTip("Which radio Connect looks for. Applies when you next connect. SDRplay also needs SDRplay's own API software for Linux "
+                              "from sdrplay.com.");
+#endif
         auto* clockCombo = new QComboBox(typeRow);
         clockCombo->addItem("122.88 MHz clock (ANAN)", 122'880'000.0);
         clockCombo->addItem("125 MHz clock (TRX Duo 125M)", 125'000'000.0);
@@ -11274,7 +11279,11 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
         auto* firmwareEdit = new QLineEdit(radioSettings.value("radio/rx888Firmware").toString(), rxRow);
         firmwareEdit->setReadOnly(true);
         firmwareEdit->setPlaceholderText("SDDC_FX3.img not chosen");
+#ifdef Q_OS_WIN
         firmwareEdit->setToolTip("RX-888 only: the firmware file SDDC_FX3.img, sent to the receiver each time it has been unplugged. Needs \"RX-888 support\" ticked in the installer.");
+#else
+        firmwareEdit->setToolTip("The RX-888 is not supported on Linux yet.");
+#endif
         auto* firmwareButton = new QPushButton("Choose...", rxRow);
         firmwareButton->setToolTip("Choose the RX-888 firmware file SDDC_FX3.img.");
         auto* vgaSpin = new QSpinBox(rxRow);
@@ -11305,10 +11314,19 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
         rtlLines->addLayout(rtlSecond);
         auto* libraryEdit = new QLineEdit(radioSettings.value("radio/rtlLibrary").toString(), rtlRow);
         libraryEdit->setReadOnly(true);
+#ifdef Q_OS_WIN
         libraryEdit->setPlaceholderText("rtlsdr.dll in the rtlsdr folder");
         libraryEdit->setToolTip("RTL-SDR only: the library rtlsdr.dll (the RTL-SDR Blog 64-bit one). Needs \"RTL-SDR support\" ticked in the installer. Applies when you next connect.");
+#else
+        libraryEdit->setPlaceholderText("the system's librtlsdr");
+        libraryEdit->setToolTip("RTL-SDR only: leave empty to use the system's librtlsdr. Choose a file only to use another build of it. Applies when you next connect.");
+#endif
         auto* libraryButton = new QPushButton("Choose...", rtlRow);
+#ifdef Q_OS_WIN
         libraryButton->setToolTip("Choose the RTL-SDR library rtlsdr.dll. Only choose a file from a source you trust: it is a program.");
+#else
+        libraryButton->setToolTip("Choose another RTL-SDR library. Only choose a file from a source you trust: it is a program.");
+#endif
         auto* gainSpin = new QSpinBox(rtlRow);
         gainSpin->setRange(0, 50);
         gainSpin->setPrefix("Gain ");
@@ -11331,7 +11349,12 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
         rtlSecond->addWidget(biasCheck);
         rtlSecond->addStretch();
         connect(libraryButton, &QPushButton::clicked, libraryButton, [libraryButton, libraryEdit] {
-            const QString file = QFileDialog::getOpenFileName(libraryButton->window(), "RTL-SDR library", libraryEdit->text(), "Library (rtlsdr.dll *.dll)");
+            const QString file = QFileDialog::getOpenFileName(libraryButton->window(), "RTL-SDR library", libraryEdit->text(),
+#ifdef Q_OS_WIN
+                                                             "Library (rtlsdr.dll *.dll)");
+#else
+                                                             "Library (*.so *.so.*)");
+#endif
             if (file.isEmpty()) return;
             libraryEdit->setText(file);
             QSettings().setValue("radio/rtlLibrary", file);

@@ -5,7 +5,7 @@
 #include "dab_view.hpp"
 #include "dab_window.hpp"
 #include "hf_weather_window.hpp"
-#include "wide_view_window.hpp"
+#include "wide_zoom.hpp"
 #include "effect_meters.hpp"
 #include "dfn_notice.hpp"
 #include "trace_smoothing.hpp"
@@ -178,11 +178,13 @@
 #include "hl2/textmodes/sstv_modulator.hpp"
 #include "hl2/textmodes/text_modulators.hpp"
 #include "hl2/audio/wav_mono16.hpp"
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <mmsystem.h>
+#endif
 #include "logbook_window.hpp"
 #include "wsjtx_link.hpp"
 #include "system_monitor_window.hpp"
@@ -216,6 +218,21 @@
 #include "translation_window.hpp"
 #ifdef HL2_ENABLE_LIVE_MAP
 #include "live_map_widget.hpp"
+#else
+#include <QLabel>
+namespace hl2::gui {
+// Built without the web map: a window that says so, taking the same calls.
+class LiveMapWidget : public QLabel {
+public:
+    explicit LiveMapWidget(QWidget* parent = nullptr) : QLabel(QStringLiteral("The web map is not part of this build."), parent) {
+        setAlignment(Qt::AlignCenter);
+    }
+    template <class... A> void SetRepo(A&&...) {}
+    template <class... A> void SetDxClusterPanel(A&&...) {}
+    template <class... A> void SetLogKey(A&&...) {}
+    void RefreshColours() {}
+};
+}  // namespace hl2::gui
 #endif
 #include "hl2/translate/announcement.hpp"
 #include "freedv_reporter_window.hpp"
@@ -5339,7 +5356,9 @@ void MainWindow::BuildUi() {
     connect(_sliceOverlay, &SliceOverlay::SliceMoved, this, [this](int index, double hz, bool finished) {
         if (index < 0 || index >= kSliceCount) return;
         SliceState s = _sliceStates[static_cast<size_t>(index)];
-        s.frequencyHz = std::round(hz);
+        // Zoomed out (SDRplay) the screen is wider than what the slices can hear: keep them inside it.
+        const double mainHz = CurrentFrequencyMhz() * 1e6, maxOffset = SliceMaxOffsetHz();
+        s.frequencyHz = std::round(std::clamp(hz, mainHz - maxOffset, mainHz + maxOffset));
         _sliceStates[static_cast<size_t>(index)] = s;
         ApplySlicesToBank();
         if (finished) SaveSlices();
@@ -5577,6 +5596,19 @@ void MainWindow::BuildUi() {
     _spectrumZoomSlider->setMaximumWidth(100); // user: "narrow the width of the zoom and pan sliders as they are too wide" (2026-08-21) - was unconstrained, stretching to fill the row alongside every other zoomPanRow control added since
     connect(_spectrumZoomSlider, &QSlider::valueChanged, this, &MainWindow::OnSpectrumZoomPanChanged);
     zoomPanLayout->addWidget(_spectrumZoomSlider);
+    // SDRplay only (shown on connect): widens the same spectrum past the usual 192 kHz, up to 5 MHz. Zoom is left as it is
+    // for every radio; using one of the two puts the other back to its start.
+    _spectrumWideLabel = new QLabel("Wide:", zoomPanRow);
+    _spectrumWideSlider = new QSlider(Qt::Horizontal, zoomPanRow);
+    _spectrumWideSlider->setRange(0, -hl2::gui::widezoom::kSliderMin);
+    _spectrumWideSlider->setMaximumWidth(100);
+    _spectrumWideSlider->setToolTip("Shows more of the band, up to 5 MHz. All the way left is the usual view. There is a short break "
+                                    "in the sound as it changes over. Click a signal to listen to it; Pan looks to either side.");
+    _spectrumWideLabel->setVisible(false);
+    _spectrumWideSlider->setVisible(false);
+    connect(_spectrumWideSlider, &QSlider::valueChanged, this, &MainWindow::OnSpectrumWideChanged);
+    zoomPanLayout->addWidget(_spectrumWideLabel);
+    zoomPanLayout->addWidget(_spectrumWideSlider);
     zoomPanLayout->addWidget(new QLabel("Pan:", zoomPanRow));
     _spectrumPanSlider = new QSlider(Qt::Horizontal, zoomPanRow);
     _spectrumPanSlider->setRange(0, 100);
@@ -6981,8 +7013,6 @@ void MainWindow::BuildUi() {
     connect(showDabAction, &QAction::triggered, this, [this] { ShowDabWindow(); });
     auto* showDigitalVoiceAction = viewMenu->addAction("Digital Voice");
     connect(showDigitalVoiceAction, &QAction::triggered, this, [this] { ShowDigitalVoiceWindow(); });
-    auto* showWideViewAction = viewMenu->addAction("Wide Spectrum (SDRplay)");
-    connect(showWideViewAction, &QAction::triggered, this, [this] { ShowWideViewWindow(); });
     auto* showHfWeatherAction = viewMenu->addAction("Weather Fax and NAVTEX (SDRplay)");
     connect(showHfWeatherAction, &QAction::triggered, this, [this] { ShowHfWeatherWindow(); });
     auto* showAircraftAction = viewMenu->addAction("Aircraft Map (ADS-B, SDRplay)");
@@ -7000,7 +7030,7 @@ void MainWindow::BuildUi() {
     auto* showBalloonAction = viewMenu->addAction("Weather Balloons (400 MHz, SDRplay)");
     connect(showBalloonAction, &QAction::triggered, this, [this] { ShowTrackWindow(6); });
     if (!hl2::gui::ReceiverInstalled(hl2::gui::kRadioTypeSdrPlay)) {   // these all run on the SDRplay
-        for (QAction* action : {showDabAction, showWideViewAction, showHfWeatherAction, showAircraftAction, showShipAction, showAcarsAction, showSensorAction, showAprsAction, showVdl2Action, showBalloonAction}) {
+        for (QAction* action : {showDabAction, showHfWeatherAction, showAircraftAction, showShipAction, showAcarsAction, showSensorAction, showAprsAction, showVdl2Action, showBalloonAction}) {
             action->setEnabled(false);
             action->setText(action->text() + " - not installed");
         }
@@ -9426,6 +9456,13 @@ void MainWindow::OnConnected(HermesLite2Info radio) {
     // PureSignal controls stay disabled for now (user, 2026-10-12: not tested yet) - they are NOT enabled on connect.
     OnPureSignalSettingsChanged(); // same "push it now that a session exists" reasoning as OnStepAttenuateSettingsChanged - a persisted value wouldn't otherwise reach this freshly-created TXA channel
     _spectrumZoomSlider->setEnabled(true);
+    const bool canWiden = _session && _session->IsSdrPlay();
+    _spectrumWideLabel->setVisible(canWiden);
+    _spectrumWideSlider->setVisible(canWiden);
+    if (canWiden && _wideKept > 0) {
+        _spectrumWideSlider->setValue(_wideKept);
+        _wideKept = 0;
+    }
     _spectrumPanSlider->setEnabled(true);
     _spectrumZoomSlider2->setEnabled(true);
     _spectrumPanSlider2->setEnabled(true);
@@ -9623,6 +9660,15 @@ void MainWindow::Disconnect() {
     _micWizardCapturingNoiseFloor.store(false);
     _micWizardLevelChecking.store(false);
     _micWizardRecording.store(false);
+    _wideDb.clear();
+    _wideAsked = _wideOnScreen = false;
+    _wideLastWanted.invalidate();
+    if (_spectrumWideSlider) {
+        if (_spectrumWideSlider->value() > 0) _wideKept = _spectrumWideSlider->value();
+        _spectrumWideSlider->setValue(0);
+        _spectrumWideSlider->setVisible(false);
+        _spectrumWideLabel->setVisible(false);
+    }
     if (_spectrumWidget) {
         _spectrumWidget->SetPixels({});
         _spectrumWidget->SetFrequencyRange(0.0, 0.0, 0.0); // disables the ruler, matches SetPixels({})'s own "nothing to draw" intent
@@ -11021,10 +11067,15 @@ void MainWindow::OnRxDenoiserChanged(int rx) {
     if (wanted == _rxDenoiserKind[rx]) return;   // already running: leave it be
     std::unique_ptr<hl2::audio::FrameDenoiser> engine;
     if (wanted == 2) {
-        const QString dll = QCoreApplication::applicationDirPath() + "/deep_filter_ladspa.dll";
+#ifdef _WIN32
+        const QString library = "deep_filter_ladspa.dll";
+#else
+        const QString library = "libdeep_filter_ladspa.so";
+#endif
+        const QString dll = QCoreApplication::applicationDirPath() + "/" + library;
         engine = hl2::audio::MakeDeepFilterDenoiser(QDir::toNativeSeparators(dll).toStdWString());
         if (!engine) {
-            deep->setToolTip("DeepFilterNet could not be started: deep_filter_ladspa.dll is missing or will not load.");
+            deep->setToolTip("DeepFilterNet could not be started: " + library + " is missing or will not load.");
             deep->setChecked(false);   // comes back here and takes whatever else is ticked
             return;
         }
@@ -19064,7 +19115,8 @@ void MainWindow::OnPhaseRotatorAutoResetClicked() {
 }
 
 void MainWindow::OnSpectrumZoomPanChanged() {
-    if (!_spectrumAnalyzer) return;
+    if (_spectrumZoomSlider->value() > 0 && _spectrumWideSlider) _spectrumWideSlider->setValue(0);
+    if (!_spectrumAnalyzer) return;   // not connected: Disconnect and a restored layout move the sliders too
     double zoom = _spectrumZoomSlider->value() / 100.0;
     double pan = _spectrumPanSlider->value() / 100.0;
     _spectrumAnalyzer->SetZoomPan(zoom, pan);
@@ -19091,6 +19143,7 @@ void MainWindow::OnSpectrumTuneRequested(double fractionX) {
     auto [loOffsetHz, hiOffsetHz] = _spectrumAnalyzer->GetVisibleOffsetRangeHz(RxWireSampleRate);
     double targetOffsetHz = loOffsetHz + fractionX * (hiOffsetHz - loOffsetHz);
     double targetHz = std::max(0.0, currentHz + targetOffsetHz);
+    if (_wideOnScreen) targetHz = std::max(0.0, _wideShownLoHz + fractionX * (_wideShownHiHz - _wideShownLoHz));
 
     // Tuning Step grid-snap RE-ADDED 2026-09-05 (explicit user request,
     // knowingly re-accepting the tradeoff that got this removed 2026-08-30:
@@ -20182,7 +20235,7 @@ void MainWindow::ApplyPanelAccent() {
     if (_touchConsoleWindow) _touchConsoleWindow->ReapplyTheme();
     ReapplyPanelTheme(_youTubeChatWindow.get());
     ReapplyPanelTheme(_cameraWindow.get());
-    for (QWidget* receiver : {static_cast<QWidget*>(_dabWindow), static_cast<QWidget*>(_wideWindow), static_cast<QWidget*>(_hfWindow),
+    for (QWidget* receiver : {static_cast<QWidget*>(_dabWindow), static_cast<QWidget*>(_hfWindow),
                               static_cast<QWidget*>(_aircraftWindow), static_cast<QWidget*>(_shipWindow), static_cast<QWidget*>(_acarsWindow),
                               static_cast<QWidget*>(_sensorWindow), static_cast<QWidget*>(_aprsWindow), static_cast<QWidget*>(_vdl2Window),
                               static_cast<QWidget*>(_balloonWindow)})
@@ -22136,7 +22189,9 @@ void MainWindow::PreviewRogerBeep() {
     std::vector<float> beep = CurrentRogerBeep();
     beep.insert(beep.end(), 48000 / 10, 0.0f);
     _rogerPreviewWav = hl2::audio::EncodeWavMono16(beep, 48000);
+#ifdef _WIN32
     PlaySoundW(reinterpret_cast<LPCWSTR>(_rogerPreviewWav.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+#endif
 }
 
 bool MainWindow::RogerBeepApplicable() const {
@@ -24712,8 +24767,19 @@ void MainWindow::OnSpectrumTimerTick() {
     // own frameRate (15Hz default), not every spectrum-timer tick - only
     // repaint when a genuinely new frame is ready.
     std::vector<float> pixels;
+    PollWideView();
     if (_spectrumAnalyzer->GetPixels(pixels)) {
-        _spectrumWidget->SetPixels(pixels);
+        // What is drawn: the usual frame, or (SDRplay, zoomed out) the same number of points across the wider view. The AGC, noise
+        // floor meter and touch console keep to the usual one.
+        std::vector<float> widePixels;
+        const bool wideBefore = _wideOnScreen;
+        _wideOnScreen = WideZoomPixels(pixels, widePixels);
+        if (wideBefore != _wideOnScreen && _peakHoldCheck && _peakHoldCheck->isChecked()) {   // peaks held in one view are in the wrong places in the other
+            _spectrumWidget->SetPeakHoldEnabled(false);
+            _spectrumWidget->SetPeakHoldEnabled(true);
+        }
+        const std::vector<float>& drawn = _wideOnScreen ? widePixels : pixels;
+        _spectrumWidget->SetPixels(drawn);
         if (_touchConsoleWindow) _touchConsoleWindow->FeedSpectrum(pixels, _spectrumWidget->MinDb(), _spectrumWidget->MaxDb(), _waterfallWidget);
 
         // Spectral "Auto AGC" (the noise-floor tracker is hl2::wdsp::UpdateNoiseFloor, this project's own module) -
@@ -24848,7 +24914,7 @@ void MainWindow::OnSpectrumTimerTick() {
         constexpr int waterfallUpdateEveryN = 1;
         if (_waterfallShown && ++_waterfallFrameCounter >= waterfallUpdateEveryN) {
             _waterfallFrameCounter = 0;
-            _waterfallWidget->PushRow(pixels);
+            _waterfallWidget->PushRow(drawn);
             // 3D Waterfall, 2026-08-24 - fed the SAME pixel frame at the
             // SAME decimated rate as the real 2D waterfall just above, so
             // the two stay in lockstep if the user ever flips between
@@ -24858,8 +24924,8 @@ void MainWindow::OnSpectrumTimerTick() {
             // OpenGL spectrum PushRow makes, simpler than gating on
             // visibility and cheap regardless (one CPU-side row resample +
             // one GPU texture-scroll, not a full re-render).
-            if (_waterfall3DWidget) _waterfall3DWidget->PushRow(pixels);
-            if (_qrhiWaterfall3DWidget) _qrhiWaterfall3DWidget->PushRow(pixels);
+            if (_waterfall3DWidget) _waterfall3DWidget->PushRow(drawn);
+            if (_qrhiWaterfall3DWidget) _qrhiWaterfall3DWidget->PushRow(drawn);
 
             // Real dead-work fix, 2026-08-24 (another SDR project comparison
             // finding): OpenGLSpectrumRenderer's own internal waterfall
@@ -24885,10 +24951,10 @@ void MainWindow::OnSpectrumTimerTick() {
         bool feedQRhiSpectrum1 = (_useQRhiRenderer && _qrhiSpectrumWidget) ||
                                   (_useOpenGLRenderer && !_openglSpectrumWidget && _qrhiSpectrumWidget);
         if (feedOpenGLSpectrum1) {
-            _openglSpectrumWidget->SetPixels(pixels);
+            _openglSpectrumWidget->SetPixels(drawn);
         }
         if (feedQRhiSpectrum1) {
-            _qrhiSpectrumWidget->SetPixels(pixels);
+            _qrhiSpectrumWidget->SetPixels(drawn);
         }
 
         // Frequency ruler, 2026-08-06 - same real (loOffsetHz, hiOffsetHz)
@@ -24900,9 +24966,13 @@ void MainWindow::OnSpectrumTimerTick() {
         if (ok && currentMhz > 0.0) {
             double currentHz = currentMhz * 1'000'000.0;
             auto [loOffsetHz, hiOffsetHz] = _spectrumAnalyzer->GetVisibleOffsetRangeHz(RxWireSampleRate);
-            _spectrumWidget->SetFrequencyRange(currentHz + loOffsetHz, currentHz + hiOffsetHz, currentHz);
             if (_touchConsoleWindow) _touchConsoleWindow->FeedSpectrumRange(currentHz + loOffsetHz, currentHz + hiOffsetHz, currentHz);
-            if (_insightOverlay) _insightOverlay->Feed(pixels, _spectrumWidget->MinDb(), _spectrumWidget->MaxDb(), currentHz + loOffsetHz, currentHz + hiOffsetHz);
+            if (_wideOnScreen) {
+                loOffsetHz = _wideShownLoHz - currentHz;
+                hiOffsetHz = _wideShownHiHz - currentHz;
+            }
+            _spectrumWidget->SetFrequencyRange(currentHz + loOffsetHz, currentHz + hiOffsetHz, currentHz);
+            if (_insightOverlay) _insightOverlay->Feed(drawn, _spectrumWidget->MinDb(), _spectrumWidget->MaxDb(), currentHz + loOffsetHz, currentHz + hiOffsetHz);
             FeedAgcLines(0, _spectrumWidget->MinDb(), _spectrumWidget->MaxDb());
             if (_notchOverlay) {
                 std::vector<NotchOverlay::Notch> notches;
@@ -26460,55 +26530,65 @@ void MainWindow::ShowTrackWindow(int kind) {
             },
             [this] { QTimer::singleShot(0, this, [this] { if (!_session && _connectButton && _connectButton->isEnabled()) OnConnectClicked(); }); });
     }
-    if (kind == 6) window->SuggestBalloonFrequency(CurrentFrequencyMhz());   // found with Wide Spectrum, say
+    if (kind == 6) window->SuggestBalloonFrequency(CurrentFrequencyMhz());   // found by zooming the spectrum out, say
     window->show();
     window->raise();
     window->activateWindow();
 }
 
-void MainWindow::ShowWideViewWindow() {
-    if (!_wideWindow) {
-        WideViewLink link;
-        link.want = [this](bool on) {
-            if (!_connected || !_session || !_session->IsSdrPlay()) return false;
-            _session->SetWideView(on);
-            return true;
-        };
-        link.take = [this](double& centreHz, double& spanHz, std::vector<float>& db) {
-            return _connected && _session && _session->TakeWideView(centreHz, spanHz, db);
-        };
-        link.listeningMhz = [this] { return CurrentFrequencyMhz(); };
-        link.tune = [this](double mhz) { TouchTuneToFrequencyMhz(mhz); };
-        link.look = [this] {
-            WideViewLook look;
-            look.peakHold = _peakHoldCheck && _peakHoldCheck->isChecked();
-            look.noiseFloor = _noiseFloorCheck && _noiseFloorCheck->isChecked();
-            look.waterfallAgc = !_waterfallAgcCheck || _waterfallAgcCheck->isChecked();
-            look.threeD = !UsingDirect3D11GpuBackend() && _waterfall3DEnabledCheck && _waterfall3DEnabledCheck->isChecked();
-            if (_spectrumWidget) look.spectrumRangeDb = _spectrumWidget->MaxDb() - _spectrumWidget->MinDb();
-            if (_waterfallWidget) look.waterfallRangeDb = _waterfallWidget->HighDb() - _waterfallWidget->LowDb();
-            return look;
-        };
-        link.style3D = [this](Waterfall3DWidget& view) {
-            if (_waterfall3DQualityCombo) view.SetQuality(Waterfall3DQualityFromInt(_waterfall3DQualityCombo->currentData().toInt()));
-            if (_waterfall3DMeshStyleCombo) view.SetMeshStyle(Waterfall3DMeshStyleFromInt(_waterfall3DMeshStyleCombo->currentData().toInt()));
-            if (_waterfall3DCameraCombo) view.SetCamera(Waterfall3DCameraFromInt(_waterfall3DCameraCombo->currentData().toInt()));
-            if (_waterfall3DHistoryDepthSpin) view.SetHistoryDepthRows(_waterfall3DHistoryDepthSpin->value());
-            if (_waterfall3DGainSlider) view.SetHeightScale(_waterfall3DGainSlider->value() / 100.0f);
-            if (_waterfall3DFloorLiftSlider) view.SetFloorLift(_waterfall3DFloorLiftSlider->value() / 100.0f);
-            if (_waterfall3DHazeSlider) view.SetHaze(_waterfall3DHazeSlider->value() / 100.0f);
-            if (_waterfall3DWallsCheck) view.SetShowWalls(_waterfall3DWallsCheck->isChecked());
-            if (_waterfall3DSmoothingCheck) view.SetSmoothingEnabled(_waterfall3DSmoothingCheck->isChecked());
-            view.SetGridColour(AccentColor(HologramAccentName(1)));
-        };
-        link.addScope = [this](QBoxLayout* layout, QPushButton* button) {
-            AddAudioScopeStrip(layout, button, _rx1ScopeBuffer, _txScopeBuffer, QStringLiteral("Wide"));
-        };
-        _wideWindow = new WideViewWindow(this, std::move(link));
+void MainWindow::OnSpectrumWideChanged(int value) {
+    const bool wide = value > 0;
+    if (wide && !_wideSliderOut) {   // Pan looks about the wide view; the zoomed view gets its own place back afterwards
+        _panBeforeWide = _spectrumPanSlider->value();
+        _spectrumZoomSlider->setValue(0);
+        _spectrumPanSlider->setValue(50);
+    } else if (!wide && _wideSliderOut) {
+        _spectrumPanSlider->setValue(_panBeforeWide);
     }
-    _wideWindow->show();
-    _wideWindow->raise();
-    _wideWindow->activateWindow();
+    _wideSliderOut = wide;
+}
+
+void MainWindow::PollWideView() {
+    if (!_connected || !_session || !_session->IsSdrPlay()) return;
+    const bool zoomedOut = _spectrumWideSlider && _spectrumWideSlider->value() > 0;
+    if (zoomedOut) _wideLastWanted.start();
+    // Turning it on or off restarts the receiver's stream, so it stays on for 2 s after zooming back in.
+    const bool want = _wideLastWanted.isValid() && _wideLastWanted.elapsed() < 2000;
+    // Asked once: if the receiver cannot change over it keeps the usual sampling, and asking again would only break the sound
+    // again. A disconnect clears _wideAsked, so a new connection is asked afresh.
+    if (want != _wideAsked) {
+        _session->SetWideView(want);
+        _wideAsked = want;
+        if (!want) _wideDb.clear();
+    }
+    double centreHz = 0.0, spanHz = 0.0;
+    std::vector<float> db;
+    if (want && _session->TakeWideView(centreHz, spanHz, db) && db.size() >= 16 && spanHz > 0.0) {
+        _wideCentreHz = centreHz;
+        _wideSpanHz = spanHz;
+        _wideDb = std::move(db);
+    }
+}
+
+bool MainWindow::WideZoomPixels(const std::vector<float>& narrow, std::vector<float>& wide) {
+    namespace wz = hl2::gui::widezoom;
+    const int zoom = _spectrumWideSlider ? -_spectrumWideSlider->value() : 0;   // ShownSpanHz counts outwards below zero
+    const double tunedHz = CurrentFrequencyMhz() * 1e6;
+    if (zoom >= 0 || _wideDb.empty() || narrow.empty() || tunedHz <= 0.0) return false;   // until the first frame: the usual view
+    const wz::Window window = wz::ShownWindow(tunedHz, _spectrumPanSlider->value() / 100.0, wz::ShownSpanHz(zoom, _wideSpanHz), _wideCentreHz, _wideSpanHz);
+    // Retuned, or only now zoomed out: start from the new frame rather than sliding the old one across.
+    if (!_wideOnScreen || _wideEasedCentreHz != _wideCentreHz) _wideEased.clear();
+    wz::Ease(_wideEased, _wideDb, _wideSinceEased.isValid() ? static_cast<double>(_wideSinceEased.nsecsElapsed()) / 1e6 : 0.0);
+    _wideSinceEased.start();
+    _wideEasedCentreHz = _wideCentreHz;
+    wide = wz::Columns(_wideEased, _wideCentreHz, _wideSpanHz, window, narrow.size());
+    // The overview's levels are on another scale: line its noise floor up with the usual one, so the colours and level scale stay right.
+    const float shift = wz::Floor(narrow) - wz::Floor(wide);
+    _wideLevelShift = _wideOnScreen ? _wideLevelShift + 0.1f * (shift - _wideLevelShift) : shift;
+    for (float& level : wide) level += _wideLevelShift;
+    _wideShownLoHz = window.loHz;
+    _wideShownHiHz = window.hiHz;
+    return true;
 }
 
 void MainWindow::ShowHfWeatherWindow() {

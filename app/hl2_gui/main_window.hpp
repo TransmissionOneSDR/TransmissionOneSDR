@@ -507,8 +507,24 @@ public:
     hl2::hf::Listener _hfListener;          // weather fax and NAVTEX; fed by the receive thread
     QDialog* _hfWindow = nullptr;
     void ShowHfWeatherWindow();
-    QDialog* _wideWindow = nullptr;
-    void ShowWideViewWindow();
+    // SDRplay: the Wide slider widens the main spectrum (wide_zoom.hpp). The 5 MHz overview is asked for only
+    // while zoomed out, as it costs processor time.
+    std::vector<float> _wideDb, _wideEased;   // the latest frame, and what the main spectrum draws on its way there
+    double _wideEasedCentreHz = 0.0;
+    QElapsedTimer _wideSinceEased;
+    double _wideCentreHz = 0.0, _wideSpanHz = 0.0;
+    double _wideShownLoHz = 0.0, _wideShownHiHz = 0.0;   // what the main spectrum shows while zoomed out
+    float _wideLevelShift = 0.0f;
+    bool _wideAsked = false, _wideOnScreen = false;
+    QElapsedTimer _wideLastWanted;
+    int _wideKept = 0;       // the Wide position, kept over a disconnect (the decoder windows disconnect while they run)
+    QSlider* _spectrumWideSlider = nullptr;
+    QLabel* _spectrumWideLabel = nullptr;
+    int _panBeforeWide = 50;
+    bool _wideSliderOut = false;
+    void OnSpectrumWideChanged(int value);
+    void PollWideView();
+    bool WideZoomPixels(const std::vector<float>& narrow, std::vector<float>& wide);
     void ShowDabWindow();
     void EnsureDabWindow();
     void ShowTrackWindow(int kind);   // 0 aircraft, 1 ships, 2 aircraft messages, 3 sensors, 4 APRS, 5 VDL2, 6 weather balloons

@@ -1,9 +1,18 @@
 #include "server.hpp"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <cerrno>
+#include <clocale>
+#include <csignal>
+#include <fcntl.h>
+#include <filesystem>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -19,14 +28,24 @@ namespace {
 namespace protocol = t1sdrplay::protocol;
 
 struct Output {
+#ifdef _WIN32
     HANDLE handle = INVALID_HANDLE_VALUE;
+#else
+    int handle = -1;
+#endif
     std::mutex mutex;
 
     void Write(const void* data, std::size_t size) {
         const char* p = static_cast<const char*>(data);
         while (size > 0) {
+#ifdef _WIN32
             DWORD written = 0;
             if (!WriteFile(handle, p, static_cast<DWORD>(size), &written, nullptr) || written == 0) return;   // the program has gone
+#else
+            const ssize_t written = ::write(handle, p, size);
+            if (written < 0 && errno == EINTR) continue;
+            if (written <= 0) return;   // the program has gone
+#endif
             p += written;
             size -= written;
         }
@@ -49,6 +68,7 @@ std::wstring Option(int argc, wchar_t** argv, const wchar_t* name) {
 }
 
 int Serve(const Radio& radio) {
+#ifdef _WIN32
     const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     Output output;
     // Keep our own copy of the output and point the usual one at nothing, so a library that prints cannot break the messages.
@@ -57,6 +77,15 @@ int Serve(const Radio& radio) {
     FILE* ignored = nullptr;
     (void)freopen_s(&ignored, "NUL", "w", stdout);
     SetStdHandle(STD_OUTPUT_HANDLE, CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
+#else
+    std::signal(SIGPIPE, SIG_IGN);
+    Output output;
+    // Keep our own copy of the output and point the usual one at nothing, so a library that prints cannot break the messages.
+    output.handle = ::fcntl(1, F_DUPFD_CLOEXEC, 3);
+    const int nothing = ::open("/dev/null", O_WRONLY);
+    if (output.handle < 0 || nothing < 0 || ::dup2(nothing, 1) < 0) return 2;
+    ::close(nothing);
+#endif
 
     std::string error, details;
     if (!radio.open(&error, &details)) {
@@ -79,8 +108,14 @@ int Serve(const Radio& radio) {
     std::string pending;
     for (;;) {
         char chunk[256];
+#ifdef _WIN32
         DWORD read = 0;
         if (!ReadFile(input, chunk, sizeof chunk, &read, nullptr) || read == 0) break;
+#else
+        const ssize_t read = ::read(0, chunk, sizeof chunk);
+        if (read < 0 && errno == EINTR) continue;
+        if (read <= 0) break;
+#endif
         pending.append(chunk, read);
         for (std::size_t end = pending.find('\n'); end != std::string::npos; end = pending.find('\n')) {
             const std::string line = pending.substr(0, end);
@@ -109,3 +144,18 @@ int Serve(const Radio& radio) {
 }
 
 } // namespace t1helper
+
+#ifndef _WIN32
+// The helpers are written with Windows' wmain; here main turns its arguments into wide ones for it.
+int wmain(int argc, wchar_t** argv);
+
+int main(int argc, char** argv) {
+    std::setlocale(LC_CTYPE, "");
+    std::vector<std::wstring> words;
+    for (int n = 0; n < argc; ++n) words.push_back(std::filesystem::path(argv[n]).wstring());
+    std::vector<wchar_t*> pointers;
+    for (std::wstring& word : words) pointers.push_back(word.data());
+    pointers.push_back(nullptr);
+    return wmain(argc, pointers.data());
+}
+#endif

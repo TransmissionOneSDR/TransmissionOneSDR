@@ -189,7 +189,6 @@ TEST_CASE("SDRplay device tunes to one side, shifts the wanted frequency back an
     CHECK(std::abs(lastI.load()) < 20);
     CHECK(std::abs(lastQ.load()) < 20);
 }
-#endif
 
 TEST_CASE("SDRplay filters go on only away from the band being listened to", "[sdrplay]") {
     t1sdrplay::Settings settings;
@@ -203,3 +202,4 @@ TEST_CASE("SDRplay filters go on only away from the band being listened to", "[s
     CHECK_FALSE(t1sdrplay::NotchesAt(settings, 229.072e6).dab);   // DAB
     CHECK(t1sdrplay::NotchesAt(settings, 229.072e6).fm);
 }
+#endif

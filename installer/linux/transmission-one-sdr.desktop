@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Transmission One SDR
+Comment=SDR transceiver for the Hermes Lite 2
+Exec=env QT_QPA_PLATFORM=xcb /opt/transmission-one-sdr/bin/hl2_gui
+Path=/opt/transmission-one-sdr/bin
+Icon=/opt/transmission-one-sdr/icon.ico
+Terminal=false
+Categories=AudioVideo;HamRadio;

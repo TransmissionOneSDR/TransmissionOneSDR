@@ -150,6 +150,10 @@ void CameraWindow::RefreshDevices() {
     _view->SetFrame({});
     _view->SetMessage(any ? "Right-click and choose Start camera." : "No camera found.\nPlug one in, then right-click and choose Look for cameras again.");
     _statusLabel->setText(any ? QString("%1 camera%2 found.").arg(_devices.size()).arg(_devices.size() == 1 ? "" : "s") : "No camera found.");
+#ifndef _WIN32
+    _view->SetMessage("The camera is not available on Linux yet.");
+    _statusLabel->setText("Not available on Linux yet.");
+#endif
     if (wasRunning && any) StartCamera();
 }
 

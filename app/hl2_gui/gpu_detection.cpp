@@ -1,11 +1,16 @@
 #include "gpu_detection.hpp"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
 #include <d3d12.h>
 #include <dxgi.h>
+#else
+#include <filesystem>
+#include <fstream>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -21,6 +26,7 @@ namespace hl2::gui {
 
 namespace {
 
+#ifdef _WIN32
 std::string WideToUtf8(const wchar_t* wide) {
     if (!wide) return {};
     int len = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
@@ -123,7 +129,31 @@ void CheckDirect3D11(GpuReport& report) {
     FreeLibrary(d3d11);
 }
 
+#else
+
+// The first line of a small sysfs file, or empty.
+std::string ReadLine(const std::filesystem::path& file) {
+    std::ifstream in(file);
+    std::string line;
+    std::getline(in, line);
+    return line;
+}
+
+// AMD's processors with built-in graphics report a "vddnb" (north bridge) voltage; its separate cards do not. The amount of video
+// memory cannot tell them apart, because the BIOS can set aside several GB for built-in graphics.
+bool HasNorthBridgeVoltage(const std::filesystem::path& device) {
+    std::error_code ec;
+    for (const auto& hwmon : std::filesystem::directory_iterator(device / "hwmon", ec)) {
+        if (ReadLine(hwmon.path() / "in1_label") == "vddnb") return true;
+    }
+    return false;
+}
+
+#endif
+
 } // namespace
+
+#ifdef _WIN32
 
 GpuReport DetectGpus() {
     GpuReport report;
@@ -169,6 +199,42 @@ GpuReport DetectGpus() {
     return report;
 }
 
+#else
+
+// Linux: the display adapters the kernel lists under /sys/class/drm (card0, card1, ...). There is no Direct3D here.
+GpuReport DetectGpus() {
+    namespace fs = std::filesystem;
+    GpuReport report;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator("/sys/class/drm", ec)) {
+        const std::string card = entry.path().filename().string();
+        if (card.rfind("card", 0) != 0 || card.find('-') != std::string::npos) continue;   // card0-HDMI-A-1 is a socket, not a card
+        const fs::path device = entry.path() / "device";
+        const std::string vendorId = ReadLine(device / "vendor");
+        if (vendorId.empty()) continue;   // a virtual display, not a PCI graphics adapter
+        GpuAdapter a;
+        a.vendor = vendorId == "0x10de" ? "NVIDIA" : vendorId == "0x1002" ? "AMD" : vendorId == "0x8086" ? "Intel" : "Other";
+        std::error_code linkError;
+        const std::string driver = fs::read_symlink(device / "driver", linkError).filename().string();
+        a.name = a.vendor + " graphics" + (driver.empty() ? std::string() : " (" + driver + ")");
+        const std::string vram = ReadLine(device / "mem_info_vram_total");   // amdgpu only
+        if (!vram.empty()) a.dedicatedVideoMemoryBytes = std::strtoull(vram.c_str(), nullptr, 10);
+        const std::string address = fs::canonical(device, linkError).filename().string();
+        if (a.vendor == "Intel") a.isIntegrated = address == "0000:00:02.0";   // where Intel's built-in graphics always sits
+        else if (a.vendor == "AMD") a.isIntegrated = HasNorthBridgeVoltage(device);
+        report.adapters.push_back(std::move(a));
+    }
+    std::stable_sort(report.adapters.begin(), report.adapters.end(), [](const GpuAdapter& a, const GpuAdapter& b) {
+        if (a.isIntegrated != b.isIntegrated) return !a.isIntegrated;
+        return a.dedicatedVideoMemoryBytes > b.dedicatedVideoMemoryBytes;
+    });
+    report.hasRealAdapter = !report.adapters.empty();
+    report.primaryIndex = report.hasRealAdapter ? 0 : -1;
+    return report;
+}
+
+#endif
+
 GpuInfo DetectPrimaryGpu() {
     GpuInfo result;
     const GpuReport report = DetectGpus();
@@ -198,8 +264,12 @@ const OpenGlProbe& ProbeOpenGl() {
     QOpenGLContext context;
     context.setFormat(format);
     if (!context.create() || !surface.isValid() || !context.makeCurrent(&surface)) {
+#ifdef _WIN32
         probe.reason = "this PC's graphics driver does not provide OpenGL 3.3 (the Windows basic display driver, a remote desktop session or a virtual machine "
                        "usually only has OpenGL 1.1)";
+#else
+        probe.reason = "this PC's graphics driver does not provide OpenGL 3.3 (a remote session or a virtual machine often does not)";
+#endif
         // Look at what the default context is, for the diagnostic report.
         QOpenGLContext fallback;
         QOffscreenSurface fallbackSurface;
@@ -219,11 +289,13 @@ const OpenGlProbe& ProbeOpenGl() {
     const int version = context.format().majorVersion() * 10 + context.format().minorVersion();
     context.doneCurrent();
 
-    const bool genericSoftware = probe.renderer.find("GDI Generic") != std::string::npos;
+    // Windows' own software OpenGL, or Mesa's (llvmpipe / softpipe) on Linux.
+    const bool genericSoftware = probe.renderer.find("GDI Generic") != std::string::npos || probe.renderer.find("llvmpipe") != std::string::npos ||
+                                 probe.renderer.find("softpipe") != std::string::npos;
     if (version < 33) {
         probe.reason = "the graphics driver only offers OpenGL " + std::to_string(version / 10) + "." + std::to_string(version % 10) + ", and OpenGL 3.3 is needed";
     } else if (genericSoftware) {
-        probe.reason = "Windows is using its built-in software OpenGL, which is far too slow for the GPU spectrum";
+        probe.reason = "no graphics driver is in use (only software OpenGL), which is far too slow for the GPU spectrum";
     } else {
         probe.usable = true;
     }

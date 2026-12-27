@@ -7,6 +7,7 @@
 
 #include <array>
 
+#include <QWindow>
 #include <QAbstractButton>
 #include <QButtonGroup>
 #include <QCheckBox>

@@ -127,15 +127,18 @@ add_library(hl2_freedv STATIC
     hl2/freedv/rade_codec.cpp
 )
 target_include_directories(hl2_freedv PUBLIC "${CMAKE_SOURCE_DIR}/include")
+if(WIN32)
+    target_include_directories(hl2_freedv PRIVATE "${CMAKE_SOURCE_DIR}/third_party/codec2-mingw-prebuilt")
+    target_link_libraries(hl2_freedv PRIVATE "${CMAKE_SOURCE_DIR}/third_party/codec2-mingw-prebuilt/lib/codec2.lib")
+else()
+    target_link_libraries(hl2_freedv PRIVATE codec2)
+endif()
 target_include_directories(hl2_freedv PRIVATE
-    "${CMAKE_SOURCE_DIR}/third_party/codec2-mingw-prebuilt"
     "${CMAKE_SOURCE_DIR}/third_party/opus_dnn/dnn"
     "${CMAKE_SOURCE_DIR}/third_party/opus_dnn/include"
     "${CMAKE_SOURCE_DIR}/third_party/opus_dnn/celt"
 )
-target_link_libraries(hl2_freedv PRIVATE wdsp radae_c opus
-    "${CMAKE_SOURCE_DIR}/third_party/codec2-mingw-prebuilt/lib/codec2.lib"
-)
+target_link_libraries(hl2_freedv PRIVATE wdsp radae_c opus)
 
 
 # FT8/FT4 digital modes (2026-10-01) - user: "bring digital modes into our
@@ -251,6 +254,15 @@ if(WIN32 AND EXISTS "${HL2_SHERPA_DIR}/lib/sherpa-onnx-c-api.lib")
         "${HL2_SHERPA_DIR}/bin/onnxruntime_providers_shared.dll"
         CACHE INTERNAL "sherpa-onnx + ONNX Runtime DLLs - copy next to any exe linking hl2_translate")
     message(STATUS "Speech engine (sherpa-onnx, Kokoro voices): enabled")
+elseif(NOT WIN32 AND EXISTS "${HL2_SHERPA_DIR}/linux/lib/libsherpa-onnx-c-api.so")
+    target_include_directories(hl2_translate PUBLIC "${HL2_SHERPA_DIR}/include")
+    target_link_libraries(hl2_translate PUBLIC "${HL2_SHERPA_DIR}/linux/lib/libsherpa-onnx-c-api.so")
+    target_compile_definitions(hl2_translate PUBLIC HL2_HAVE_SHERPA=1)
+    set(HL2_SHERPA_RUNTIME_LIBRARIES
+        "${HL2_SHERPA_DIR}/linux/lib/libsherpa-onnx-c-api.so"
+        "${HL2_SHERPA_DIR}/linux/lib/libonnxruntime.so"
+        CACHE INTERNAL "sherpa-onnx + ONNX Runtime - copy next to the program")
+    message(STATUS "Speech engine (sherpa-onnx, Kokoro voices): enabled")
 else()
     message(STATUS "Speech engine (sherpa-onnx): not found - spoken translation will be unavailable in this build")
 endif()
@@ -265,7 +277,8 @@ else()
 endif()
 # Text translation for the transmit side (English to the operator's chosen language): llama.cpp (MIT, vcpkg) running a
 # TranslateGemma model that the user downloads on request.
-find_package(llama CONFIG QUIET)
+# Ubuntu's libllama-dev keeps its CMake files and library in a folder of their own.
+find_package(llama CONFIG QUIET HINTS /usr/lib/x86_64-linux-gnu/llama/cmake-private)
 if(llama_FOUND)
     target_link_libraries(hl2_translate PUBLIC llama)
     target_compile_definitions(hl2_translate PUBLIC HL2_HAVE_LLAMA=1)
@@ -281,12 +294,14 @@ endif()
 # plain engine library with no notion of "the app's own output directory" -
 # app/hl2_gui/CMakeLists.txt is what actually copies these, once it links
 # hl2_freedv.
+if(WIN32)
 set(HL2_FREEDV_RUNTIME_DLLS
     "${CMAKE_SOURCE_DIR}/third_party/codec2-mingw-prebuilt/bin/libcodec2.dll"
     "${CMAKE_SOURCE_DIR}/third_party/codec2-mingw-prebuilt/bin/libgcc_s_seh-1.dll"
     "${CMAKE_SOURCE_DIR}/third_party/codec2-mingw-prebuilt/bin/libwinpthread-1.dll"
     CACHE INTERNAL "codec2's DLL + its mingw-w64 runtime deps - copy next to any exe linking hl2_freedv"
 )
+endif()
 
 if(WIN32)
     add_library(hl2_audio STATIC
@@ -294,6 +309,7 @@ if(WIN32)
         hl2/audio/wav_recorder.cpp
         hl2/audio/iq_wav.cpp
         hl2/audio/wasapi_player.cpp
+        hl2/audio/wasapi_player_buffer.cpp
         hl2/audio/wasapi_capture.cpp
         hl2/audio/audio_devices.cpp
         hl2/audio/asio_device.cpp
@@ -349,6 +365,46 @@ if(WIN32)
     # portaudioTargets.cmake), same pattern as its sqlite3 copy step.
     find_package(portaudio CONFIG REQUIRED)
     target_link_libraries(hl2_audio PRIVATE portaudio)
+endif()
+
+if(NOT WIN32)   # Linux: the signal processing, and sound through PortAudio
+    add_library(hl2_audio STATIC
+        hl2/audio/linux_audio.cpp
+        hl2/audio/wasapi_player_buffer.cpp
+        hl2/audio/replay_buffer.cpp
+        hl2/audio/wav_recorder.cpp
+        hl2/audio/iq_wav.cpp
+        hl2/audio/peak_limiter.cpp
+        hl2/audio/biquad.cpp
+        hl2/audio/tx_deesser.cpp
+        hl2/audio/tx_exciter.cpp
+        hl2/audio/band_level_meter.cpp
+        hl2/audio/filter_fit.cpp
+        hl2/audio/rx_assist.cpp
+        hl2/audio/rx_denoiser.cpp
+        hl2/audio/deep_filter.cpp
+        hl2/audio/tx_plate_reverb.cpp
+        hl2/audio/tx_finishing_chain.cpp
+        hl2/audio/tx_voice_stages.cpp
+        hl2/audio/tx_mic_analysis.cpp
+        hl2/audio/tx_mic_checks.cpp
+        hl2/audio/tx_mic_explain.cpp
+        hl2/audio/tx_noise_reducer.cpp
+        hl2/audio/rx_eq_analysis.cpp
+        hl2/cw/cw_decoder.cpp
+        hl2/cw/cw_skimmer.cpp
+        hl2/textmodes/rtty_decoder.cpp
+        hl2/textmodes/psk31_decoder.cpp
+        hl2/textmodes/text_modulators.cpp
+        hl2/textmodes/sstv_modulator.cpp
+        hl2/textmodes/sstv_decoder.cpp
+        hl2/cw/morse_keyer.cpp
+        hl2/antenna/wire_antenna.cpp
+    )
+    target_include_directories(hl2_audio PUBLIC "${CMAKE_SOURCE_DIR}/include")
+    target_link_libraries(hl2_audio PRIVATE hl2_wdsp rnnoise libspecbleach hl2_freedv hl2_ft8 ${CMAKE_DL_LIBS})
+    find_library(T1_PORTAUDIO_LIBRARY portaudio REQUIRED)
+    target_link_libraries(hl2_audio PRIVATE ${T1_PORTAUDIO_LIBRARY})
 endif()
 
 # External hardware controllers (2026-08-03) - Antenna Switch (ESP32,
@@ -526,16 +582,17 @@ target_include_directories(hl2_stream PUBLIC "${CMAKE_SOURCE_DIR}/include")
 add_library(hl2_rx888 STATIC
     hl2/rx888/ddc.cpp
     hl2/rx888/fx3_image.cpp
-    hl2/rx888/receiver.cpp
-    hl2/rx888/usb_device.cpp
 )
 target_include_directories(hl2_rx888 PUBLIC "${CMAKE_SOURCE_DIR}/include")
-target_link_libraries(hl2_rx888 PUBLIC winusb setupapi)
+if(WIN32)
+    target_sources(hl2_rx888 PRIVATE hl2/rx888/receiver.cpp hl2/rx888/usb_device.cpp)
+    target_link_libraries(hl2_rx888 PUBLIC winusb setupapi)
+endif()
 
 # RTL-SDR dongles (2026-12-22): rtlsdr.dll is loaded at run time, so nothing extra is linked.
 add_library(hl2_rtlsdr STATIC hl2/rtlsdr/receiver.cpp)
 target_include_directories(hl2_rtlsdr PUBLIC "${CMAKE_SOURCE_DIR}/include")
-target_link_libraries(hl2_rtlsdr PUBLIC hl2_rx888)
+target_link_libraries(hl2_rtlsdr PUBLIC hl2_rx888 ${CMAKE_DL_LIBS})
 
 # The side that starts and talks to the receiver helper programs (sdrplay_helper/, usb_helpers/).
 add_library(hl2_helper STATIC hl2/helper/client.cpp hl2/helper/receivers.cpp)
@@ -547,8 +604,19 @@ add_library(hl2_sdrplay STATIC hl2/sdrplay/receiver.cpp)
 target_include_directories(hl2_sdrplay PUBLIC "${CMAKE_SOURCE_DIR}/include")
 target_link_libraries(hl2_sdrplay PUBLIC hl2_helper)
 
-if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/dab-cmdline/dab-api.h" AND EXISTS "${CMAKE_SOURCE_DIR}/build/vcpkg_dab/x64-windows/lib/faad.lib")
+if(WIN32)
+    set(DAB_FAAD_LIBRARY "${CMAKE_SOURCE_DIR}/build/vcpkg_dab/x64-windows/lib/faad.lib")
+else()   # Linux: needs libfaad-dev and libfftw3-dev
+    find_library(DAB_FAAD_LIBRARY faad)
+    find_path(DAB_FAAD_INCLUDE neaacdec.h)
+    find_library(DAB_FFTWF_LIBRARY fftw3f)
+    find_path(DAB_FFTW_INCLUDE fftw3.h)
+endif()
+if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/dab-cmdline/dab-api.h" AND EXISTS "${DAB_FAAD_LIBRARY}"
+        AND (WIN32 OR (DAB_FAAD_INCLUDE AND DAB_FFTWF_LIBRARY AND DAB_FFTW_INCLUDE)))
     include(hl2/dab/dab_cmdline.cmake)
+elseif(NOT WIN32)
+    message(STATUS "DAB radio left out: install libfaad-dev and libfftw3-dev")
 endif()
 
 # DAB radio; without the decoder library above it builds as "not available".

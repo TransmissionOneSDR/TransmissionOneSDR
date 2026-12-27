@@ -31,6 +31,7 @@
 // first, which hard-errors ("WinSock.h has already been included") the
 // moment asio's own socket_types.hpp is processed later. Same fix as any
 // other Windows+asio project.
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -51,6 +52,22 @@ __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 
+#else
+#include <QDockWidget>
+#include <QWindow>
+#include <QMainWindow>
+#include <QDir>
+#include <QLockFile>
+#include <QMessageBox>
+#include <unistd.h>
+#include "frame_pacer.hpp"
+#ifdef Q_OS_LINUX
+#include "freeze_recorder.hpp"
+#endif
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+#endif
 #include <cstdio>
 
 #include "hl2/wdsp/wdsp_channel.hpp"
@@ -69,6 +86,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 namespace {
 
+#ifdef _WIN32
 // Shared by DiagnosticMessageHandler and NvidiaDriverPresentThreadCrashFilter's
 // own new diagnostic branch (see its remarks) - writes a symbolized call
 // stack for the CALLING thread (CaptureStackBackTrace always captures the
@@ -182,7 +200,9 @@ void DiagnosticMessageHandler(QtMsgType type, const QMessageLogContext&, const Q
     }
     abort();
 }
+#endif
 
+#ifdef _WIN32
 // Workaround for a genuine, unfixable-from-here NVIDIA driver bug, 2026-09-04
 // - see a project note for
 // the full investigation. Real, 100%-reproducible-on-this-hardware access
@@ -357,6 +377,7 @@ LONG WINAPI UnhandledCrashLogFilter(EXCEPTION_POINTERS* info) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+#endif
 }  // namespace
 
 namespace {
@@ -393,6 +414,7 @@ namespace {
 // doesn't create an empty old-identity registry key for no reason). Never touches or deletes either old location -
 // harmless to leave them there afterward.
 // True when the registry key Software\<org>\<app> under HKCU exists. Read-only: opens the key without creating it.
+#ifdef _WIN32
 bool OldSettingsKeyExists(const char* org, const char* app) {
     const std::wstring path = QString("Software\\%1\\%2").arg(QString::fromLatin1(org), QString::fromLatin1(app)).toStdWString();
     HKEY key = nullptr;
@@ -400,6 +422,9 @@ bool OldSettingsKeyExists(const char* org, const char* app) {
     RegCloseKey(key);
     return true;
 }
+#else
+bool OldSettingsKeyExists(const char*, const char*) { return false; }   // Linux: there is no earlier copy to move settings from
+#endif
 
 void MigrateSettingsFromOldAppName() {
     QSettings newSettings; // org/app already set by the caller, right before this runs
@@ -487,6 +512,32 @@ QString ApplyGpuSafety() {
     return {};
 }
 
+#ifndef Q_OS_WIN
+// Linux has no reg.exe: the same defaults.reg (the Hermes Lite 2 radio options only) is read here.
+void ImportDefaultsFile(const QString& path, QSettings& settings) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return;
+    QTextStream in(&file);   // takes UTF-8, or UTF-16 with its byte order mark
+    const QString root = QStringLiteral("\\Transmission One SDR\\Transmission One SDR\\");
+    QString group;
+    while (!in.atEnd()) {
+        const QString line = in.readLine().trimmed();
+        if (line.startsWith('[') && line.endsWith(']')) {
+            const int at = line.indexOf(root);
+            group = at < 0 ? QString() : line.mid(at + root.size()).chopped(1).replace('\\', '/');
+            continue;
+        }
+        const int split = line.indexOf(QStringLiteral("\"="));
+        if (group.isEmpty() || !line.startsWith('"') || split < 0) continue;
+        const QString key = group + '/' + line.mid(1, split - 1);
+        const QString value = line.mid(split + 2);
+        if (value.startsWith(QStringLiteral("dword:"))) settings.setValue(key, static_cast<int>(value.mid(6).toUInt(nullptr, 16)));
+        else if (value.size() >= 2 && value.startsWith('"')) settings.setValue(key, value.mid(1, value.size() - 2));
+    }
+    settings.sync();
+}
+#endif
+
 void SeedDefaultSettingsOnFirstLaunch() {
     QSettings settings;
     if (!settings.allKeys().isEmpty()) {
@@ -503,7 +554,11 @@ void SeedDefaultSettingsOnFirstLaunch() {
     if (!QFileInfo::exists(defaultsPath)) {
         return;  // no bundled seed file (e.g. running from a dev build tree)
     }
+#ifdef Q_OS_WIN
     QProcess::execute("reg.exe", {"import", QDir::toNativeSeparators(defaultsPath)});
+#else
+    ImportDefaultsFile(defaultsPath, settings);
+#endif
 
     // 2026-09-24 (user: "Optimize for This PC ... should be reset on install so the user can use it to configure their
     // own computers performance"). defaults.reg is a snapshot of the DEVELOPER'S machine, so it carries that PC's
@@ -635,8 +690,54 @@ void SaveAllWindowPictures(const QString& folder) {
 
 }  // namespace
 
+#ifdef Q_OS_LINUX
+namespace {
+// The floating receivers are kept above the main window, and with it above the other windows opened from there, so
+// Settings and the rest could not be seen (user, 2026-12-27). Each opened window is told it belongs in front of the
+// receiver it covers most. The receivers themselves are left alone: changing them gave a black window.
+class InFrontOfReceivers : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject* object, QEvent* event) override {
+        if (event->type() != QEvent::Show || !object->isWidgetType()) return false;
+        auto* widget = static_cast<QWidget*>(object);
+        const Qt::WindowType type = widget->windowType();
+        if (!widget->isWindow() || (type != Qt::Window && type != Qt::Dialog)) return false;   // not HUDs, menus or tips
+        if (qobject_cast<QDockWidget*>(widget) || qobject_cast<QMainWindow*>(widget) && !widget->parentWidget()) return false;
+        // After Qt has finished showing it, so that its own choice of parent is in place.
+        QTimer::singleShot(0, widget, [widget] { Place(widget); });
+        return false;
+    }
+
+private:
+    static void Place(QWidget* widget) {
+        QWindow* window = widget->windowHandle();
+        if (!window || !widget->isVisible()) return;
+        QWidget* receiver = nullptr;
+        qint64 most = -1;
+        for (QWidget* other : QApplication::topLevelWidgets()) {
+            if (!qobject_cast<QDockWidget*>(other) || !other->isVisible() || !other->windowHandle()) continue;
+            const QRect common = other->geometry().intersected(widget->geometry());
+            const qint64 area = common.isEmpty() ? 0 : qint64(common.width()) * common.height();
+            if (area > most) {
+                most = area;
+                receiver = other;
+            }
+        }
+        if (!receiver) return;
+        // A dialog that belongs to another window stays with that window.
+        QWindow* parent = window->transientParent();
+        auto* parentWidget = widget->parentWidget() ? widget->parentWidget()->window() : nullptr;
+        const bool ofMain = !parent || (parentWidget && qobject_cast<QMainWindow*>(parentWidget) && !parentWidget->parentWidget());
+        if (ofMain) window->setTransientParent(receiver->windowHandle());
+    }
+};
+}  // namespace
+#endif
+
 int main(int argc, char** argv) {
     // A restart for a saved layout: wait for the copy that started this one to finish saving and go.
+#ifdef _WIN32
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--after-pid") != 0) continue;
         if (HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(std::strtoul(argv[i + 1], nullptr, 10)))) {
@@ -644,10 +745,12 @@ int main(int argc, char** argv) {
             CloseHandle(old);
         }
     }
+#endif
     // One copy at a time (2026-09-25): two copies of the program would both try to run the same radio, sound cards and
     // PTT/TX logic, with each one sending its own commands and audio to the Hermes Lite 2 - a real risk of unwanted
     // transmitting. The second copy tells the operator and exits. Developer tools that start a helper copy on purpose
     // (HL2_ALLOW_MULTIPLE_INSTANCES, HL2_GRAB_WINDOW, HL2_TOOLTIP_AUDIT) are exempt.
+#ifdef _WIN32
     if (!qEnvironmentVariableIsSet("HL2_ALLOW_MULTIPLE_INSTANCES") && !qEnvironmentVariableIsSet("HL2_GRAB_WINDOW") &&
         !qEnvironmentVariableIsSet("HL2_TOOLTIP_AUDIT")) {
         static HANDLE instanceMutex = CreateMutexW(nullptr, FALSE, L"Local\\68CT080.TransmissionOneSDR.SingleInstance");
@@ -677,6 +780,18 @@ int main(int argc, char** argv) {
             return 0;
         }
     }
+#else
+    // Linux: the same one-copy rule, held by a lock file that is freed when the program ends, however it ends.
+    static QLockFile instanceLock(QDir::tempPath() + QStringLiteral("/TransmissionOneSDR-%1.lock").arg(getuid()));
+    instanceLock.setStaleLockTime(0);
+    if (!qEnvironmentVariableIsSet("HL2_ALLOW_MULTIPLE_INSTANCES") && !qEnvironmentVariableIsSet("HL2_GRAB_WINDOW") &&
+        !qEnvironmentVariableIsSet("HL2_TOOLTIP_AUDIT") && !instanceLock.tryLock(100)) {
+        QApplication second(argc, argv);
+        QMessageBox::information(nullptr, QStringLiteral("Transmission One SDR"),
+                                 QStringLiteral("Transmission One SDR is already running.\n\nOnly one copy can control the radio at a time."));
+        return 0;
+    }
+#endif
 
     // Real bug found live, 2026-09-10 (user: "spectrum is back but now
     // the audio has stopped working" - RX audio specifically, right
@@ -734,13 +849,48 @@ int main(int argc, char** argv) {
     // elsewhere in this app), so it always gets first look at the specific
     // known-bad instruction before Windows' own default unhandled-exception
     // path (which would otherwise tear down the whole process) ever runs.
+#ifdef _WIN32
     g_mainThreadId = GetCurrentThreadId();  // main() always runs on the real GUI thread
     AddVectoredExceptionHandler(1, NvidiaDriverPresentThreadCrashFilter);
     SetUnhandledExceptionFilter(UnhandledCrashLogFilter);
+#endif
 
+#ifdef _WIN32
     qInstallMessageHandler(DiagnosticMessageHandler);  // TEMPORARY, see its own remarks above
+#endif
 
+#ifdef __linux__
+    // The desktop's own colour and file pickers can open where they cannot be seen or used, leaving the program waiting behind
+    // them with nothing that responds (2026-12-26, the spectrum gradient's colour picker). Qt's own stay with their window.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+#endif
+#ifdef __GLIBC__
+    // With a GPU view, Qt takes a fresh copy of the whole window on every redraw (33 MB at 4K). glibc handed that memory back
+    // to the system each time, so every redraw faulted it in again: about 190,000 page faults a second and 43 ms a redraw on a
+    // 4K Radeon 680M, against 16 ms once the memory is kept for reuse (measured 2026-12-27).
+    mallopt(M_MMAP_THRESHOLD, 128 * 1024 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 256 * 1024 * 1024);
+    mallopt(M_TOP_PAD, 128 * 1024 * 1024);
+#endif
     QApplication app(argc, argv);
+#ifndef Q_OS_WIN
+    // A window with a GPU view is copied whole on every redraw, so redraws are gathered (frame_pacer.hpp).
+    app.installEventFilter(new FramePacer(&app));
+#ifdef Q_OS_LINUX
+    app.installEventFilter(new InFrontOfReceivers(&app));
+#endif
+    // Windows hands the app a dark palette; here a few plain dialogs would otherwise come up white.
+    QPalette dark;
+    for (const auto& [role, colour] : {std::pair{QPalette::Window, 0x0d0e11}, {QPalette::WindowText, 0xe6e6e6}, {QPalette::Base, 0x141519},
+             {QPalette::AlternateBase, 0x1a1c21}, {QPalette::Text, 0xe6e6e6}, {QPalette::Button, 0x1f2127}, {QPalette::ButtonText, 0xe6e6e6},
+             {QPalette::ToolTipBase, 0x1f2127}, {QPalette::ToolTipText, 0xe6e6e6}, {QPalette::PlaceholderText, 0x8a8d93}})
+        dark.setColor(role, QColor(colour));
+    for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) dark.setColor(QPalette::Disabled, role, QColor(0x6b6e74));
+    app.setPalette(dark);
+#endif
+#ifdef Q_OS_LINUX
+    FreezeRecorder freezeRecorder;   // declared before the window, so it still watches while that closes
+#endif
     // No vertical scroll bars anywhere (user, 2026-10-30): every scrolling list, table, text box and panel is moved with the mouse wheel instead (a hidden
     // scroll bar still scrolls). Done as each scroll area is first shown. Drop-down list popups are left alone.
     class HideVerticalScrollBars : public QObject {

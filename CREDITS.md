@@ -118,7 +118,7 @@ your option) any later version - see [LICENSE](LICENSE). It stands on a lot of o
 
 ### DeepFilterNet - voice noise reduction (the DFN setting)
 - **Hendrik Schroeter** and the DeepFilterNet contributors - https://github.com/Rikorose/DeepFilterNet (MIT or Apache-2.0, at your choice). The official
-  `deep_filter_ladspa.dll` of release v0.5.6 is in `third_party/deepfilter/` unchanged, with the model built in, and is loaded when DFN is switched on.
+  `deep_filter_ladspa.dll` of release v0.5.6 (on Linux, the same release's `libdeep_filter_ladspa.so`) is in `third_party/deepfilter/` unchanged, with the model built in, and is loaded when DFN is switched on.
 
 ## Maps, pictures and data
 

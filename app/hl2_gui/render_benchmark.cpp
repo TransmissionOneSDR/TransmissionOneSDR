@@ -14,19 +14,29 @@
 #include "spectrum_widget.hpp"
 #include "waterfall_widget.hpp"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace hl2::gui {
 
 HardwareProfile DetectHardwareProfile() {
     HardwareProfile hw;
     hw.logicalCores = std::max(1, QThread::idealThreadCount());
+#ifdef _WIN32
     MEMORYSTATUSEX mem{};
     mem.dwLength = sizeof(mem);
     if (GlobalMemoryStatusEx(&mem)) hw.ramGb = static_cast<double>(mem.ullTotalPhys) / (1024.0 * 1024.0 * 1024.0);
+#else
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long pageSize = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && pageSize > 0) hw.ramGb = static_cast<double>(pages) * static_cast<double>(pageSize) / (1024.0 * 1024.0 * 1024.0);
+#endif
     if (const QScreen* screen = QGuiApplication::primaryScreen()) {
         hw.screenRefreshHz = screen->refreshRate() > 1.0 ? screen->refreshRate() : 60.0;
         hw.displayScale = screen->devicePixelRatio();

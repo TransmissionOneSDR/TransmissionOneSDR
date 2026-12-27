@@ -20,3 +20,6 @@ target_include_directories(radae_micdsp PUBLIC
 target_link_libraries(radae_micdsp PUBLIC rnnoise libebur128 webrtc_agc)
 
 set_target_properties(radae_micdsp PROPERTIES FOLDER "third_party")
+if(NOT WIN32)
+    target_link_libraries(radae_micdsp PRIVATE t1_win_compat)
+endif()

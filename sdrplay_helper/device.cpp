@@ -2,8 +2,17 @@
 #include "device.hpp"
 
 #include <algorithm>
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 
 namespace t1sdrplay {
+
+#ifdef _WIN32
+constexpr const char* kServiceSilent = "The SDRplay service is not answering. Restart the PC, or run RestartService.bat in SDRplay's folder.";
+#else
+constexpr const char* kServiceSilent = "The SDRplay service is not answering. Restart it with \"sudo systemctl restart sdrplay\", or restart the computer.";
+#endif
 
 int UsableLnaState(int hardwareVersion, double hz, int wanted) {
     // Highest LNA state by model and band (SDRplay API specification, "gain reduction tables").
@@ -101,6 +110,8 @@ private:
 }  // namespace
 
 bool Api::Load(Api* api, std::string* error) {
+    // Loaded once and kept for the life of the program.
+#ifdef _WIN32
     wchar_t folder[MAX_PATH] = {};
     if (!GetEnvironmentVariableW(L"ProgramW6432", folder, MAX_PATH)) GetEnvironmentVariableW(L"ProgramFiles", folder, MAX_PATH);
     const std::wstring path = std::wstring(folder) + L"\\SDRplay\\API\\x64\\sdrplay_api.dll";
@@ -110,9 +121,20 @@ bool Api::Load(Api* api, std::string* error) {
         if (error) *error = "SDRplay's software was not found. Install the \"Hardware API\" for Windows from sdrplay.com, then connect again.";
         return false;
     }
+    const auto lookUp = [module](const char* name) { return reinterpret_cast<void*>(GetProcAddress(module, name)); };
+#else
+    void* module = dlopen("libsdrplay_api.so.3", RTLD_NOW);
+    if (!module) module = dlopen("libsdrplay_api.so", RTLD_NOW);
+    if (!module) module = dlopen("/usr/local/lib/libsdrplay_api.so", RTLD_NOW);
+    if (!module) {
+        if (error) *error = "SDRplay's software was not found. Install the \"API\" for Linux from sdrplay.com, then connect again.";
+        return false;
+    }
+    const auto lookUp = [module](const char* name) { return dlsym(module, name); };
+#endif
     bool complete = true;
     const auto find = [&](auto& function, const char* name) {
-        function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(GetProcAddress(module, name));
+        function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(lookUp(name));
         if (!function) complete = false;
     };
     find(api->open, "sdrplay_api_Open");
@@ -293,7 +315,7 @@ bool Device::Open(std::string* error) {
         return false;
     }
     d.holds = true;
-    if (d.api.open() != sdrplay_api_Success) return fail("The SDRplay service is not answering. Restart the PC, or run RestartService.bat in SDRplay's folder.");
+    if (d.api.open() != sdrplay_api_Success) return fail(kServiceSilent);
     d.opened = true;
     float version = 0.0f;
     if (d.api.apiVersion(&version) != sdrplay_api_Success || version < 3.149f || version >= 4.0f)

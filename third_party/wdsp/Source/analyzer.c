@@ -1430,6 +1430,10 @@ void DestroyAnalyzer(int disp)
 	a->end_dispatcher = 1;
 	while (InterlockedAnd(&a->dispatcher, 1))
 		Sleep(1);
+	// T1: wait for FFT work items still running before freeing what they use (SetAnalyzer already does this).
+	a->stop = 1;
+	while (_InterlockedAnd(a->pnum_threads, 1023))
+		Sleep(1);
 
 	for (i = 0; i < a->max_stitch; i++)
 		for (j = 0; j < a->max_num_fft; j++)

@@ -1,3 +1,4 @@
+#include <cstddef>
 #include "hl2/wspr/wspr_fec.hpp"
 
 #include <bit>

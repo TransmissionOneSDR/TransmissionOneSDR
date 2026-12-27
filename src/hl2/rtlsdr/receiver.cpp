@@ -6,10 +6,14 @@
 #include <cstdlib>
 #include <numbers>
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #include "hl2/rx888/ddc.hpp"   // DesignLowPass
 
@@ -17,15 +21,28 @@ namespace hl2::rtlsdr {
 
 bool Api::Load(const std::filesystem::path& dll, Api* api, std::string* error) {
     // The library stays loaded for the life of the program.
+#ifdef _WIN32
     HMODULE module = dll.empty() ? LoadLibraryExW(L"rtlsdr.dll", nullptr, LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32) : LoadLibraryExW(dll.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!module) {
         if (error) *error = "The RTL-SDR library rtlsdr.dll could not be loaded (Windows error " + std::to_string(GetLastError()) +
                             "). Choose it in Settings > Radio Options > RTL-SDR library.";
         return false;
     }
+    const auto lookUp = [module](const char* name) { return reinterpret_cast<void*>(GetProcAddress(module, name)); };
+#else
+    void* module = dll.empty() ? dlopen("librtlsdr.so.2", RTLD_NOW) : dlopen(dll.c_str(), RTLD_NOW);
+    if (!module && dll.empty()) module = dlopen("librtlsdr.so.0", RTLD_NOW);
+    if (!module) {
+        const char* why = dlerror();
+        if (error) *error = std::string("The RTL-SDR library could not be loaded. Install it with \"sudo apt install librtlsdr0\". (") +
+                            (why ? why : "no reason given") + ")";
+        return false;
+    }
+    const auto lookUp = [module](const char* name) { return dlsym(module, name); };
+#endif
     bool complete = true;
     const auto find = [&](auto& function, const char* name, bool required = true) {
-        function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(GetProcAddress(module, name));
+        function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(lookUp(name));
         if (!function && required) complete = false;
     };
     find(api->getDeviceCount, "rtlsdr_get_device_count");
@@ -94,11 +111,19 @@ bool Receiver::Open(std::string* error) {
         _device = nullptr;
         return false;
     };
+#ifdef _WIN32
     if (_api.getDeviceCount() == 0) return fail("No RTL-SDR dongle was found. Plug it in; Windows must use the WinUSB driver for it (the free tool Zadig sets this).");
     if (_api.open(&_device, 0) != 0) {
         _device = nullptr;
         return fail("The RTL-SDR could not be opened. Is another program using it? Windows must use the WinUSB driver for it (Zadig).");
     }
+#else
+    if (_api.getDeviceCount() == 0) return fail("No RTL-SDR dongle was found. Plug it in.");
+    if (_api.open(&_device, 0) != 0) {
+        _device = nullptr;
+        return fail("The RTL-SDR could not be opened. Is another program using it? If not, unplug it and plug it in again.");
+    }
+#endif
     if (_api.setSampleRate(_device, kSampleRateHz) != 0) return fail("The RTL-SDR did not accept the sample rate.");
     if (_config.ppm != 0) _api.setFreqCorrection(_device, _config.ppm);
     _api.setTunerGainMode(_device, 1);

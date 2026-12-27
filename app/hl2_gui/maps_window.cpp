@@ -239,6 +239,8 @@ void MapsWindow::OnMapSpotClicked(double freqKhz, const QString& mode) {
 
 namespace hl2::gui {
 void MapsWindow::RefreshColours() {
+#ifdef HL2_ENABLE_LIVE_MAP
     if (_liveTab) _liveTab->RefreshColours();
+#endif
 }
 } // namespace hl2::gui

@@ -1,5 +1,6 @@
 // t1-rtlsdr-helper: runs an RTL-SDR dongle for Transmission One SDR (README.md).
 #include <cwchar>
+#include <filesystem>
 #include <memory>
 
 #include "server.hpp"

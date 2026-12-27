@@ -2533,8 +2533,8 @@ private:
     HudGlobeView* _globe = nullptr;   // the 3D globe (map type 3)
     int _homeTick = 0;
     QPointF _home{-1000.0, -1000.0};   // the saved home position last seen (1000, 1000 = none saved)
-#ifdef HL2_ENABLE_LIVE_MAP
     QMetaObject::Connection _logConn;   // the DX panel's log switch, followed by the coverage map and globe
+#ifdef HL2_ENABLE_LIVE_MAP
     LiveMapWidget* _web = nullptr;   // the web maps (types 1 and 2), a window of its own (see BuildView)
     QTimer* _webTimer = nullptr;
 #endif
@@ -2618,12 +2618,18 @@ class HudTxBoardItem : public HudViewItem {
 public:
     HudTxBoardItem(const CustomMeterItem& item, std::function<const HudViewHooks*()> hooks, QWidget* parent)
         : HudViewItem(item, std::move(hooks), parent) {
-        SetView(new TxBoard(this));
+        _board = new TxBoard(this);
+        SetView(_board);
     }
     // The saved height is for the tallest layout: a shorter one takes less, at the same size of lettering.
     void Style(const QString& family, bool bold, double scale, bool outline, int heightPx) override {
-        HudViewItem::Style(family, bold, scale, outline, heightPx * TxBoard::DesignHeight(SavedTxMeterLook()) / TxBoard::kDesignHeight);
+        HudViewItem::Style(family, bold, scale, outline, heightPx);
+        _board->SetHudHeight(heightPx);
     }
+    void SetRefitHandler(std::function<void()> refit) { _board->SetRefitHandler(std::move(refit)); }
+
+private:
+    TxBoard* _board = nullptr;
 };
 
 // The digital decodes in a drawn layout (kind 35), see decode_board.hpp.
@@ -2649,12 +2655,18 @@ class HudRxBoardItem : public HudViewItem {
 public:
     HudRxBoardItem(const CustomMeterItem& item, std::function<const HudViewHooks*()> hooks, QWidget* parent)
         : HudViewItem(item, std::move(hooks), parent) {
-        SetView(new RxBoard(this));
+        _board = new RxBoard(this);
+        SetView(_board);
     }
     // The saved height is for the tallest layout: a shorter one takes less, at the same size of lettering.
     void Style(const QString& family, bool bold, double scale, bool outline, int heightPx) override {
-        HudViewItem::Style(family, bold, scale, outline, heightPx * RxBoard::DesignHeight(SavedRxMeterLook()) / RxBoard::kDesignHeight);
+        HudViewItem::Style(family, bold, scale, outline, heightPx);
+        _board->SetHudHeight(heightPx);
     }
+    void SetRefitHandler(std::function<void()> refit) { _board->SetRefitHandler(std::move(refit)); }
+
+private:
+    RxBoard* _board = nullptr;
 };
 
 // The PureSignal feedback meter on a HUD (kind 37): the meter of the PureSignal window with the look chosen there (bar, health card, gauge, before and
@@ -3945,6 +3957,16 @@ void CustomMeterGroupWindow::SetContent(const QString& title, const std::vector<
             }
             if (auto* panel = dynamic_cast<HudInterfaceItem*>(view)) {
                 panel->SetRefitHandler([this] {
+                    if (_display.mode != 0) QTimer::singleShot(0, this, [this] { FitHud(); });
+                });
+            }
+            if (auto* tx = dynamic_cast<HudTxBoardItem*>(view)) {
+                tx->SetRefitHandler([this] {
+                    if (_display.mode != 0) QTimer::singleShot(0, this, [this] { FitHud(); });   // another meter layout: fit the HUD to its height
+                });
+            }
+            if (auto* rx = dynamic_cast<HudRxBoardItem*>(view)) {
+                rx->SetRefitHandler([this] {
                     if (_display.mode != 0) QTimer::singleShot(0, this, [this] { FitHud(); });
                 });
             }

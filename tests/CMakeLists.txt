@@ -1,4 +1,8 @@
 find_package(Catch2 3 CONFIG REQUIRED)
+if(NOT WIN32)
+    include(linux_tests.cmake)
+    return()
+endif()
 # hl2_tests also links hl2_logbook (transitively pulls in sqlite3) and
 # needs unofficial::sqlite3::sqlite3 visible directly for its own
 # POST_BUILD DLL-copy step below - see app/hl2_gui/CMakeLists.txt's own
@@ -477,9 +481,6 @@ add_executable(hl2_widget_tests
     widgets/whole_text_tests.cpp
     widgets/dab_view_tests.cpp
     ../app/hl2_gui/dab_view.cpp
-    widgets/wide_view_tests.cpp
-    ../app/hl2_gui/wide_view_window.cpp
-    ../app/hl2_gui/wide_view_window.hpp
     ../app/hl2_gui/spectrum_widget.cpp
     ../app/hl2_gui/spectrum_widget.hpp
     ../app/hl2_gui/video_background.cpp
@@ -496,6 +497,8 @@ add_executable(hl2_widget_tests
     widgets/mirror_check_tests.cpp
     widgets/dfn_notice_tests.cpp
     widgets/effect_meters_tests.cpp
+    widgets/meter_board_hud_tests.cpp
+    widgets/wide_zoom_tests.cpp
     widgets/interface_panel_tests.cpp
     ../app/hl2_gui/effect_meters.cpp
     ../app/hl2_gui/interface_panel.cpp

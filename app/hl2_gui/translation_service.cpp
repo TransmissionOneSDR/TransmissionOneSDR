@@ -33,6 +33,15 @@ namespace hl2::gui {
 
 namespace {
 
+// Windows: its own tar, so that nothing else of that name is picked up. Linux: the system's, from the usual places.
+QString TarProgram() {
+#ifdef _WIN32
+    return QStandardPaths::findExecutable("tar", {QString::fromLatin1(qgetenv("SystemRoot")) + "/System32"});
+#else
+    return QStandardPaths::findExecutable("tar", {"/usr/bin", "/bin"});
+#endif
+}
+
 // Shown when a finished download does not match the published SHA-256 of that file (see download_checksum.hpp): the file is discarded.
 constexpr const char* kChecksumFailedText =
     "The download did not match its published checksum, so it was discarded (damaged in transit, or changed at the source). Please try again.";
@@ -155,7 +164,10 @@ bool TranslationService::ModelInstalled(const QString& modelId) const {
     const auto& model = hl2::translate::FindWhisperModel(modelId.toStdString());
     if (hl2::translate::IsArchiveModel(model)) {
         const QDir folder(ModelFilePath(modelId));
-        return FileIsAtLeast(folder.filePath(QString::fromLatin1(model.markerFile)), model.markerMegabytes) && folder.exists("tokens.txt");
+        // Since 2026-12-26 the Parakeet downloads keep the encoder's bulk in a second file; the earlier single-file layout still counts.
+        const QString marker = folder.filePath(QString::fromLatin1(model.markerFile));
+        const bool split = QFileInfo::exists(marker) && FileIsAtLeast(folder.filePath("encoder.int8.weights"), model.markerMegabytes);
+        return (split || FileIsAtLeast(marker, model.markerMegabytes)) && folder.exists("tokens.txt");
     }
     return FileIsAtLeast(ModelFilePath(modelId), model.approxMegabytes);
 }
@@ -501,7 +513,7 @@ void TranslationService::UnpackSpeechModel(const QString& archive, const QString
     // Same approach as the voice: the tar program that ships with Windows 10 and later reads .tar.bz2.
     emit DownloadProgress(0, 0);
     auto* unpack = new QProcess(this);
-    unpack->setProgram(QStandardPaths::findExecutable("tar", {QString::fromLatin1(qgetenv("SystemRoot")) + "/System32"}));
+    unpack->setProgram(TarProgram());
     unpack->setArguments({"-xjf", archive, "-C", QFileInfo(archive).absolutePath()});
     connect(unpack, &QProcess::finished, this, [this, unpack, archive, modelId](int exitCode, QProcess::ExitStatus) {
         const bool installed = exitCode == 0 && ModelInstalled(modelId);
@@ -752,7 +764,7 @@ void TranslationService::StartVoiceDownload(const QString& voiceModelId) {
         emit VoiceDownloadProgress(0, 0);
         emit VoiceStatusChanged("Unpacking the voice...", false);
         _unpack = new QProcess(this);
-        _unpack->setProgram(QStandardPaths::findExecutable("tar", {QString::fromLatin1(qgetenv("SystemRoot")) + "/System32"}));
+        _unpack->setProgram(TarProgram());
         _unpack->setArguments({"-xjf", archive, "-C", ttsFolder});
         connect(_unpack, &QProcess::finished, this, [this, archive, voiceModelId](int exitCode, QProcess::ExitStatus) {
             const bool installed = exitCode == 0 && VoiceModelInstalled(voiceModelId);

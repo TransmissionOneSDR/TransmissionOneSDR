@@ -11,6 +11,10 @@
 
 #include "hl2/audio/pro_audio_thread.hpp"
 
+#ifndef _WIN32
+#include <poll.h>
+#endif
+
 namespace hl2::protocol2 {
 
 namespace {
@@ -268,6 +272,11 @@ void Session::ReceiveLoop() {
     std::vector<IqSampleF> unused;
     while (_running.load()) {
         asio::error_code ec;
+#ifndef _WIN32
+        // asio waits again after a receive time-out here, so wait with a limit first: that lets the loop see Stop().
+        pollfd waiting{_impl->socket.native_handle(), POLLIN, 0};
+        if (::poll(&waiting, 1, 200) <= 0) continue;
+#endif
         const size_t n = _impl->socket.receive_from(asio::buffer(buffer), sender, 0, ec);
         if (ec || n == 0) continue;   // timeout (checks _running) or a stray error
         if (sender.address() != asio::ip::address(_config.radioAddress)) continue;   // only the radio itself may feed the receiver

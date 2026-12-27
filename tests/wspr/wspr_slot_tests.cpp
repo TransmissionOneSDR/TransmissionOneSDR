@@ -304,7 +304,13 @@ TEST_CASE("WSPR deep decode finds a known station that normal decoding misses", 
     // heard before, still pulls it out.
     std::vector<std::tuple<WsprMessage, double, double, double>> signals;
     signals.emplace_back(WsprMessage{"W9XYZ", "EN50", 30}, 1500.0, -31.0, 1.0);
-    const auto audio = BuildSlot(signals, 17);
+    // The noise from std::normal_distribution differs between compilers' libraries, so each needs its own borderline seed.
+#ifdef _MSC_VER
+    const unsigned seed = 17;
+#else
+    const unsigned seed = 5;
+#endif
+    const auto audio = BuildSlot(signals, seed);
     WsprHashTable hashes;
     WsprDecoderOptions options;
     CHECK(DecodeWsprSlot(audio, hashes, options).empty());

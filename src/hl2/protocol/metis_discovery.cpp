@@ -1,5 +1,12 @@
 #include "hl2/protocol/metis_discovery.hpp"
 
+#ifndef _WIN32
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <bit>
+#include <filesystem>
+#endif
 #include <array>
 #include <functional>
 #include <iomanip>
@@ -137,6 +144,28 @@ std::vector<NetworkAdapterInfo> EnumerateAdapters() {
             break; // first IPv4 unicast per adapter only
         }
     }
+#else
+    // Linux: without this list only the default route (often Wi-Fi) is searched, so a radio on its own cable is never found.
+    ifaddrs* list = nullptr;
+    if (::getifaddrs(&list) != 0) return adapters;
+    for (auto* ifa = list; ifa; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
+        if (!(ifa->ifa_flags & IFF_UP) || !(ifa->ifa_flags & IFF_RUNNING) || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
+        const std::string name = ifa->ifa_name;
+        bool seen = false;
+        for (const auto& a : adapters) seen = seen || a.Id == name;
+        if (seen) continue; // first IPv4 address per adapter only
+        NetworkAdapterInfo info;
+        info.Id = name;
+        info.FriendlyName = name;
+        info.Description = name;
+        info.Address = asio::ip::address_v4(ntohl(reinterpret_cast<const sockaddr_in*>(ifa->ifa_addr)->sin_addr.s_addr));
+        info.PrefixLength = ifa->ifa_netmask ? std::popcount(reinterpret_cast<const sockaddr_in*>(ifa->ifa_netmask)->sin_addr.s_addr) : 0;
+        info.IfIndex = ::if_nametoindex(name.c_str());
+        info.IsWireless = std::filesystem::exists("/sys/class/net/" + name + "/wireless");
+        adapters.push_back(std::move(info));
+    }
+    ::freeifaddrs(list);
 #endif
     return adapters;
 }

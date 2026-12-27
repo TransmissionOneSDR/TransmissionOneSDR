@@ -1,11 +1,16 @@
 // DeepFilterNet3 through its LADSPA plugin (third_party/deepfilter/README.md), loaded when first asked for.
 #include "hl2/audio/rx_denoiser.hpp"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <timeapi.h>
 #pragma comment(lib, "winmm.lib")
+#else
+#include <dlfcn.h>
+#include <filesystem>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -13,6 +18,7 @@
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace hl2::audio {
 
@@ -64,13 +70,25 @@ float DefaultValue(const LadspaHint& h) {
     }
 }
 
+using Entry = const LadspaDescriptor* (*)(unsigned long);
+
 // The library is never unloaded: the plugin runs a thread of its own.
-const LadspaDescriptor* Plugin(const std::wstring& dll) {
+Entry LoadEntry(const std::wstring& dll) {
+#ifdef _WIN32
     static HMODULE module = nullptr;
     if (!module) module = LoadLibraryW(dll.c_str());
     if (!module) return nullptr;
-    using Entry = const LadspaDescriptor* (*)(unsigned long);
-    const auto entry = reinterpret_cast<Entry>(GetProcAddress(module, "ladspa_descriptor"));
+    return reinterpret_cast<Entry>(GetProcAddress(module, "ladspa_descriptor"));
+#else
+    static void* module = nullptr;
+    if (!module) module = dlopen(std::filesystem::path(dll).c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!module) return nullptr;
+    return reinterpret_cast<Entry>(dlsym(module, "ladspa_descriptor"));
+#endif
+}
+
+const LadspaDescriptor* Plugin(const std::wstring& dll) {
+    const Entry entry = LoadEntry(dll);
     if (!entry) return nullptr;
     for (unsigned long i = 0;; ++i) {
         const LadspaDescriptor* d = entry(i);
@@ -170,6 +188,7 @@ Idle& IdleFilters() {
     return *idle;
 }
 
+#ifdef _WIN32
 // The plugin waits for its worker in 2 ms sleeps. Windows' usual timer makes each last about 15 ms, the plugin takes
 // every frame for late, and at about the hundredth it closes the program (2026-12-14, the user's crashes). So the fine
 // timer is asked for while it runs - also when the window is minimised or covered, where Windows 11 would drop it.
@@ -186,6 +205,9 @@ public:
     FineTimer(const FineTimer&) = delete;
     FineTimer& operator=(const FineTimer&) = delete;
 };
+#else
+struct FineTimer {};   // Linux sleeps are already fine-grained
+#endif
 
 class Lease final : public FrameDenoiser {
 public:
@@ -204,7 +226,7 @@ public:
     bool GaveUp() const override { return _filter->GaveUp(); }
 
 private:
-    FineTimer _timer;
+    [[maybe_unused]] FineTimer _timer;
     std::unique_ptr<DeepFilter> _filter;
 };
 

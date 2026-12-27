@@ -13,4 +13,4 @@ endif()
 target_include_directories(dv_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/hl2/dv"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/hl2/dv/shim" "${DSD}/include" "${MBE}")
-target_compile_options(dv_core PRIVATE /w /FIquiet.h)   # not our code
+target_compile_options(dv_core PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w;/FIquiet.h,-w;-includequiet.h>)   # not our code

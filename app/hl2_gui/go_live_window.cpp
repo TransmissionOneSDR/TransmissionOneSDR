@@ -140,6 +140,11 @@ GoLiveWindow::GoLiveWindow(MainWindow* mainWindow, LiveStreamer& streamer, QWidg
     _statusLabel = new QLabel("Not streaming.", this);
     _statusLabel->setWordWrap(true);
     root->addWidget(_statusLabel);
+#ifndef _WIN32
+    _goLiveButton->setEnabled(false);
+    _savePictureButton->setEnabled(false);
+    _statusLabel->setText("Live streaming is not available on Linux yet. You can use OBS Studio instead.");
+#endif
     root->addStretch(1);
 
     // Remembered settings.
@@ -444,7 +449,11 @@ void GoLiveWindow::UpdateStatus() {
     QString text;
     QString colour;
     switch (s.state) {
+#ifdef _WIN32
     case LiveState::Idle: text = "Not streaming."; break;
+#else
+    case LiveState::Idle: text = "Live streaming is not available on Linux yet. You can use OBS Studio instead."; break;
+#endif
     case LiveState::Connecting: text = "Connecting..."; break;
     case LiveState::Live: {
         const int total = static_cast<int>(s.seconds);

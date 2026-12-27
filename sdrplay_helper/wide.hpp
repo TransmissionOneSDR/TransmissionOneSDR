@@ -72,12 +72,12 @@ private:
     bool _odd = false;             // one input pair is waiting for its partner
 };
 
-/// The spectrum of the middle 5 MHz, in dB below full scale, about fifteen times a second.
+/// The spectrum of the middle 5 MHz, in dB below full scale, about thirty times a second.
 class WideSpectrum {
 public:
     static constexpr int kSize = 4096;
     static constexpr int kAverages = 4;
-    static constexpr std::size_t kFrameEvery = static_cast<std::size_t>(kWideRateHz) / 15;
+    static constexpr std::size_t kFrameEvery = static_cast<std::size_t>(kWideRateHz) / 30;
 
     WideSpectrum() : _window(kSize), _power(kSize, 0.0f), _block(kSize) {
         for (int n = 0; n < kSize; ++n)

@@ -5,7 +5,7 @@
 
 #include "server.hpp"
 
-int wmain() {
+int wmain(int, wchar_t**) {
     std::thread thread;
     std::atomic<bool> running{false};
     std::atomic<std::uint32_t> first{0}, second{0};

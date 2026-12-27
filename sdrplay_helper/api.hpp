@@ -26,7 +26,7 @@ struct Api {
     sdrplay_api_Uninit_t uninit = nullptr;
     sdrplay_api_Update_t update = nullptr;
 
-    /// Loads sdrplay_api.dll from SDRplay's install folder.
+    /// Loads SDRplay's library from where their installer puts it.
     [[nodiscard]] static bool Load(Api* api, std::string* error);
 };
 

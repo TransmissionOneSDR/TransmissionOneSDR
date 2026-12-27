@@ -591,6 +591,41 @@ std::pair<double, double> AudioScopeWidget::VisibleRange() const {
     return {0.0, 5000.0};
 }
 
+namespace {
+
+// Shades the area between a trace and the bottom of the plot. Qt takes tens of milliseconds to fill a long jagged shape, so the
+// shading is built one screen column at a time in a small picture and laid down in one go (2026-12-26, sluggish on Linux).
+void ShadeUnder(QPainter& painter, const QRectF& plot, const QList<QPolygonF>& line, const QColor& colour) {
+    const qreal dpr = painter.device()->devicePixelRatioF();
+    const int width = static_cast<int>(std::ceil(plot.width() * dpr));
+    const int height = static_cast<int>(std::ceil(plot.height() * dpr));
+    if (width <= 0 || height <= 0) return;
+    std::vector<int> top(static_cast<std::size_t>(width), height);
+    for (const QPolygonF& part : line) {
+        for (qsizetype i = 1; i < part.size(); ++i) {
+            const double x0 = (part[i - 1].x() - plot.left()) * dpr;
+            const double x1 = (part[i].x() - plot.left()) * dpr;
+            for (int x = std::max(0, static_cast<int>(x0)); x < width && x <= static_cast<int>(x1); ++x) {
+                const double f = x1 > x0 ? std::clamp((x + 0.5 - x0) / (x1 - x0), 0.0, 1.0) : 0.0;
+                const double y = (part[i - 1].y() + f * (part[i].y() - part[i - 1].y()) - plot.top()) * dpr;
+                top[static_cast<std::size_t>(x)] = std::clamp(static_cast<int>(std::lround(y)), 0, height);
+            }
+        }
+    }
+    QImage shade(width, height, QImage::Format_ARGB32_Premultiplied);
+    shade.fill(Qt::transparent);
+    const QRgb pixel = qPremultiply(colour.rgba());
+    for (int y = 0; y < height; ++y) {
+        auto* row = reinterpret_cast<QRgb*>(shade.scanLine(y));
+        for (int x = 0; x < width; ++x)
+            if (y >= top[static_cast<std::size_t>(x)]) row[x] = pixel;
+    }
+    shade.setDevicePixelRatio(dpr);
+    painter.drawImage(plot.topLeft(), shade);
+}
+
+}  // namespace
+
 void AudioScopeWidget::PaintSpectrum(QPainter& painter, const QRectF& area) {
     const auto [fromHz, spanHz] = VisibleRange();
     _fromHz = fromHz;
@@ -628,16 +663,16 @@ void AudioScopeWidget::PaintSpectrum(QPainter& painter, const QRectF& area) {
         default: {
             painter.setRenderHint(QPainter::Antialiasing);
             painter.setClipRect(plot);
-            const QPainterPath curve = SmoothCurve(SpectrumPoints(plot, _spectrum, true, spanHz, _fromHz));
+            const QList<QPolygonF> line = SmoothCurve(SpectrumPoints(plot, _spectrum, true, spanHz, _fromHz)).toSubpathPolygons();
             const QColor colour = _showingTx ? QColor(255, 170, 60) : QColor(80, 235, 140);
-            QPainterPath fill = curve;
-            fill.lineTo(plot.bottomRight());
-            fill.lineTo(plot.bottomLeft());
             QColor soft = colour;
             soft.setAlpha(60);
-            painter.fillPath(fill, soft);
-            painter.setPen(QPen(colour, 1.1));
-            painter.drawPath(curve);
+            ShadeUnder(painter, plot, line, soft);
+            // One screen pixel wide: a wider smooth line is many times slower to draw at 125% screen scaling.
+            QPen pen(colour, 1.0);
+            pen.setCosmetic(true);
+            painter.setPen(pen);
+            for (const QPolygonF& part : line) painter.drawPolyline(part);
         }
         }
         painter.restore();

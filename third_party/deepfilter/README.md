@@ -8,3 +8,8 @@
 - Copyright Hendrik Schroeter and contributors. Licence: MIT or Apache-2.0, at your choice.
 
 The DLL is loaded at run time by `src/hl2/audio/deep_filter.cpp`. Without it the DFN box stays off.
+
+On Linux the same release gives `libdeep_filter_ladspa.so`:
+
+- asset `libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so`, saved under the shorter name (52,711,472 bytes)
+- SHA-256 `2ca3205c2911d389604a826a240e745597d50252b5cab81c8248252b335e2236`, as downloaded on 2026-12-27

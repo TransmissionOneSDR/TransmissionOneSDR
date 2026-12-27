@@ -1,6 +1,7 @@
 #include "system_monitor_window.hpp"
 #include "window_placement.hpp"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -9,6 +10,12 @@
 #include <windows.h>
 #include <iphlpapi.h>
 #include <netioapi.h>
+#else
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#endif
 
 #include <QContextMenuEvent>
 #include <QHideEvent>
@@ -27,7 +34,9 @@ constexpr std::size_t kHistory = 120;
 constexpr int kGraphHeight = 56;
 const QColor kFirst(80, 220, 255), kSecond(255, 180, 60), kInk(235, 244, 255), kDim(160, 174, 190);
 
+#ifdef _WIN32
 std::uint64_t Ticks(const FILETIME& t) { return (static_cast<std::uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
+#endif
 
 std::function<RadioTraffic()>& RadioSource() {
     static std::function<RadioTraffic()> source;
@@ -121,6 +130,7 @@ void SystemMonitorView::hideEvent(QHideEvent* event) {
     QWidget::hideEvent(event);
 }
 
+#ifdef _WIN32
 SystemMonitorView::Reading SystemMonitorView::Read() {
     Reading r;
     FILETIME created{}, exited{}, kernel{}, user{};
@@ -144,6 +154,46 @@ SystemMonitorView::Reading SystemMonitorView::Read() {
     if (RadioSource()) r.radio = RadioSource()();
     return r;
 }
+#else
+SystemMonitorView::Reading SystemMonitorView::Read() {
+    Reading r;
+    // Processor times, all in the same clock ticks: this program from /proc/self/stat, the whole machine from /proc/stat.
+    std::ifstream self("/proc/self/stat");
+    std::string line;
+    if (std::getline(self, line)) {
+        std::istringstream in(line.substr(line.rfind(')') + 1));   // the name in brackets may contain spaces
+        std::string skipped;
+        for (int i = 0; i < 11; ++i) in >> skipped;
+        std::uint64_t user = 0, system = 0;
+        if (in >> user >> system) r.cpu.processBusy = user + system;
+    }
+    std::ifstream stat("/proc/stat");
+    std::string label;
+    if (stat >> label && label == "cpu") {
+        std::uint64_t value = 0;
+        for (int i = 0; i < 8 && (stat >> value); ++i) {
+            r.cpu.systemTotal += value;
+            if (i == 3 || i == 4) r.cpu.systemIdle += value;   // idle and waiting for disc
+        }
+    }
+    // Real adapters only: virtual ones have no device behind them.
+    std::ifstream net("/proc/net/dev");
+    while (std::getline(net, line)) {
+        const auto colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string name = line.substr(0, colon);
+        name.erase(0, name.find_first_not_of(' '));
+        if (!std::filesystem::exists("/sys/class/net/" + name + "/device")) continue;
+        std::istringstream in(line.substr(colon + 1));
+        std::uint64_t values[9] = {};
+        for (auto& v : values) in >> v;
+        r.netIn += values[0];
+        r.netOut += values[8];
+    }
+    if (RadioSource()) r.radio = RadioSource()();
+    return r;
+}
+#endif
 
 void SystemMonitorView::Tick() {
     const Reading now = Read();

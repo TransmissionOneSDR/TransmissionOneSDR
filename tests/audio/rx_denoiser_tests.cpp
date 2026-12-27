@@ -4,15 +4,19 @@
 
 #include <cmath>
 #include <numeric>
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
 #include <timeapi.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
+#ifdef _WIN32
 #pragma comment(lib, "winmm.lib")
+#endif
 
 #include <chrono>
 #include <filesystem>
@@ -219,6 +223,7 @@ TEST_CASE("DeepFilterNet stays on when fed as the radio feeds it", "[denoise][de
 
 TEST_CASE("Ticking DeepFilterNet off and on does not pile up threads", "[denoise][deepfilter]") {
     const auto threads = [] {
+#ifdef _WIN32
         const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
         THREADENTRY32 entry{sizeof(entry)};
         int count = 0;
@@ -226,6 +231,10 @@ TEST_CASE("Ticking DeepFilterNet off and on does not pile up threads", "[denoise
             if (entry.th32OwnerProcessID == GetCurrentProcessId()) ++count;
         CloseHandle(snapshot);
         return count;
+#else
+        const std::filesystem::directory_iterator tasks("/proc/self/task");
+        return static_cast<int>(std::distance(begin(tasks), end(tasks)));
+#endif
     };
     if (!std::filesystem::exists(HL2_DEEPFILTER_DLL)) SKIP("the DeepFilterNet plugin is not here (third_party/deepfilter)");
     REQUIRE(MakeDeepFilterDenoiser(HL2_DEEPFILTER_DLL) != nullptr);

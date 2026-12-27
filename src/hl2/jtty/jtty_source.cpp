@@ -591,7 +591,7 @@ std::string StripFillerText(const std::string& text) {
             continue;
         }
         const char c = text[i++];
-        if (c == ' ' || (c >= '	' && c <= '')) {
+        if (c == ' ' || (c >= '\t' && c <= '\r')) {
             separate = true;
             continue;
         }

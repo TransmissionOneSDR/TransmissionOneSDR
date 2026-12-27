@@ -58,6 +58,18 @@ if(NOT HL2_DMR_VOICE)
     add_compile_definitions(HL2_NO_DMR)
 endif()
 
+if(NOT WIN32)
+    # Linux: the packages vcpkg supplies on Windows come from Ubuntu instead.
+    list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/cmake/linux")
+    # ...and WDSP's Windows calls come from a small stand-in (cmake/linux/compat).
+    set(T1_COMPAT_DIR "${CMAKE_SOURCE_DIR}/cmake/linux/compat")
+    find_package(Threads REQUIRED)
+    add_library(t1_win_compat INTERFACE)
+    target_include_directories(t1_win_compat INTERFACE "${T1_COMPAT_DIR}")
+    target_compile_options(t1_win_compat INTERFACE "SHELL:-include ${T1_COMPAT_DIR}/t1_msvc_words.h")
+    target_link_libraries(t1_win_compat INTERFACE Threads::Threads m)
+endif()
+
 add_subdirectory(third_party/wdsp)
 
 # codec2 / FreeDV, 2026-09-03 - see third_party/README.md for provenance
@@ -124,7 +136,11 @@ add_subdirectory(third_party/radae_micdsp)
 # rules or its AVX file (which it only uses with GCC). The variables are put back afterwards.
 block()
   set(BUILD_SHARED_LIBS OFF)
-  set(ENABLE_AVX OFF)
+  if(WIN32)
+    set(ENABLE_AVX OFF)
+  else()
+    set(ENABLE_AVX ON)   # GCC builds of the library always refer to the AVX routine; it is only run where the processor has AVX
+  endif()
   set(SPECBLEACH_INSTALL OFF)
   add_subdirectory(third_party/libspecbleach EXCLUDE_FROM_ALL)
 endblock()
@@ -144,6 +160,14 @@ add_subdirectory(sdrplay_helper)
 add_subdirectory(usb_helpers)
 add_subdirectory(src)
 add_subdirectory(tests)
+if(NOT WIN32)
+    option(T1_LINUX_APP "Linux: also build the app (being ported)" OFF)
+    if(T1_LINUX_APP)
+        add_subdirectory(app/hl2_gui)
+        include(cmake/linux/package.cmake)
+    endif()
+    return()   # Linux: no tools yet
+endif()
 add_subdirectory(tools/radio_smoke_test)
 add_subdirectory(tools/mic_capture_smoke_test)
 add_subdirectory(tools/tx_audio_bench)

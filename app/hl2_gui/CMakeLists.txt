@@ -59,7 +59,9 @@ find_package(unofficial-sqlite3 CONFIG REQUIRED)
 # Same reasoning again - hl2_audio's own find_package(portaudio), see its
 # CMakeLists remarks - this target's own POST_BUILD DLL-copy step below
 # references the portaudio imported target directly.
-find_package(portaudio CONFIG REQUIRED)
+if(WIN32)
+    find_package(portaudio CONFIG REQUIRED)
+endif()
 # Weather badge (2026-08-30) - Qt6::QTlsBackendOpenSSLPlugin (copied below)
 # is itself linked against OpenSSL's runtime DLLs, but nothing was putting
 # libssl-3-x64.dll/libcrypto-3-x64.dll next to hl2_gui.exe (found a
@@ -85,10 +87,12 @@ find_package(OpenSSL REQUIRED)
 # reads argv for CLI output/relies on an attached console (main.cpp is a
 # plain QApplication entry point) - safe to drop.
 # Application icon resource (app_icon.rc -> icon.ico); the RC language must be enabled for the .rc to be compiled.
-enable_language(RC)
+if(WIN32)
+    enable_language(RC)
+endif()
 add_executable(hl2_gui WIN32
     main.cpp
-    app_icon.rc
+    $<$<BOOL:${WIN32}>:app_icon.rc>
     main_window.cpp
     main_window_window_huds.cpp
     heard_window.cpp
@@ -104,7 +108,6 @@ add_executable(hl2_gui WIN32
     radio_link.cpp
     dab_window.cpp
     hf_weather_window.cpp
-    wide_view_window.cpp
     dab_view.cpp
     dab_eq_panel.cpp
     aircraft_window.cpp
@@ -306,6 +309,28 @@ set_target_properties(hl2_gui PROPERTIES
     AUTOMOC ON
 )
 
+if(NOT WIN32)   # Linux: the parts not ported yet are left out and answered by one file of stand-ins
+    get_target_property(_sources hl2_gui SOURCES)
+    list(REMOVE_ITEM _sources video_background.cpp camera_capture.cpp audio_file_decoder.cpp mp3_encoder.cpp stream_encoders.cpp
+         live_streamer.cpp app_window_capture.cpp)
+    set_property(TARGET hl2_gui PROPERTY SOURCES ${_sources})
+    target_sources(hl2_gui PRIVATE linux/not_yet_ported.cpp)
+    # Audio files and MP3 need libsndfile1-dev and libmp3lame-dev; without them the stand-ins answer.
+    find_path(T1_SNDFILE_INCLUDE sndfile.h)
+    find_library(T1_SNDFILE_LIBRARY sndfile)
+    find_path(T1_LAME_INCLUDE lame/lame.h)
+    find_library(T1_LAME_LIBRARY mp3lame)
+    if(T1_SNDFILE_INCLUDE AND T1_SNDFILE_LIBRARY AND T1_LAME_INCLUDE AND T1_LAME_LIBRARY)
+        target_sources(hl2_gui PRIVATE linux/audio_files.cpp)
+        target_compile_definitions(hl2_gui PRIVATE T1_LINUX_AUDIO_FILES)
+        target_include_directories(hl2_gui PRIVATE "${T1_SNDFILE_INCLUDE}" "${T1_LAME_INCLUDE}")
+        target_link_libraries(hl2_gui PRIVATE "${T1_SNDFILE_LIBRARY}" "${T1_LAME_LIBRARY}")
+    else()
+        message(STATUS "Audio files and MP3 left out: install libsndfile1-dev and libmp3lame-dev")
+    endif()
+    target_include_directories(hl2_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 # Precompiled header, 2026-12-20 - the Qt widget headers that most of the ~200 GUI files include (counted from the
 # sources) plus common standard headers, compiled once instead of in every file. C++ only (the target also holds C).
 target_precompile_headers(hl2_gui PRIVATE
@@ -384,13 +409,26 @@ if(TARGET t1_sdrplay_helper)
 endif()
 # The RTL-SDR and RX-888 helpers (usb_helpers/), likewise, in rtlsdr and rx888.
 foreach(_radio rtlsdr rx888)
+    if(NOT TARGET t1_${_radio}_helper)
+        continue()   # not ported yet
+    endif()
     add_custom_target(t1_${_radio}_copy
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hl2_gui>/${_radio}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:t1_${_radio}_helper>" "$<TARGET_FILE_DIR:hl2_gui>/${_radio}"
         COMMENT "Copying the ${_radio} helper beside hl2_gui.exe")
     add_dependencies(hl2_gui t1_${_radio}_copy)
 endforeach()
-target_link_libraries(hl2_gui PRIVATE Qt6::WebSockets Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Network OpenGL::GL hl2_protocol hl2_protocol2 hl2_wdsp hl2_audio hl2_hardware hl2_tci hl2_cat hl2_logbook hl2_dxcluster hl2_midi hl2_freedv hl2_translate hl2_ft8 hl2_jtty hl2_wspr hl2_jt hl2_rade hl2_stream hl2_rx888 hl2_helper hl2_sdrplay hl2_dab hl2_dv hl2_adsb hl2_ais hl2_vdl2 hl2_sensors advapi32 crypt32 iphlpapi dxgi winmm mf mfplat mfreadwrite mfuuid strmiids dwmapi propsys ole32)
+set(_hl2_helper_libs "")
+if(TARGET hl2_helper)
+    set(_hl2_helper_libs hl2_helper)
+endif()
+if(TARGET hl2_sdrplay)
+    list(APPEND _hl2_helper_libs hl2_sdrplay)
+endif()
+target_link_libraries(hl2_gui PRIVATE Qt6::WebSockets Qt6::Widgets Qt6::Svg Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Network OpenGL::GL hl2_protocol hl2_protocol2 hl2_wdsp hl2_audio hl2_hardware hl2_tci hl2_cat hl2_logbook hl2_dxcluster hl2_midi hl2_freedv hl2_translate hl2_ft8 hl2_jtty hl2_wspr hl2_jt hl2_rade hl2_stream hl2_rx888 ${_hl2_helper_libs} hl2_dab hl2_dv hl2_adsb hl2_ais hl2_vdl2 hl2_sensors)
+if(WIN32)
+    target_link_libraries(hl2_gui PRIVATE advapi32 crypt32 iphlpapi dxgi winmm mf mfplat mfreadwrite mfuuid strmiids dwmapi propsys ole32)
+endif()
 
 # QRhi rendering rewrite (2026-09-03) - qrhi_spectrum_renderer.cpp includes
 # <rhi/qrhi.h>, which lives under Qt6::Gui's own versioned "private-style"
@@ -417,6 +455,49 @@ endif()
 # actually ships in the installer and must regenerate its own wisdom cache
 # in a location that exists on the end user's machine, not this dev
 # machine's own CMAKE_BINARY_DIR.
+
+if(NOT WIN32)
+    # Function names in the freeze recorder's stacks (freeze_recorder.hpp). Must be above the return() below.
+    set_property(TARGET hl2_gui PROPERTY ENABLE_EXPORTS ON)
+    # The maps' images and place list, beside the program as on Windows.
+    add_custom_command(TARGET hl2_gui POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hl2_gui>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/resources/world_terrain.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/world_night_lights.png" "${CMAKE_CURRENT_SOURCE_DIR}/resources/world_terrain_bump.png"
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/places.tsv" "$<TARGET_FILE_DIR:hl2_gui>/resources")
+    if(HL2_ENABLE_LIVE_MAP)
+        add_custom_command(TARGET hl2_gui POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/resources/live_map.html"
+                "$<TARGET_FILE_DIR:hl2_gui>/resources")
+    endif()
+    # The speech engine's libraries go beside the program; llama.cpp's are in a folder of their own on Ubuntu.
+    set_property(TARGET hl2_gui PROPERTY BUILD_RPATH "$ORIGIN")
+    set_property(TARGET hl2_gui PROPERTY INSTALL_RPATH "$ORIGIN;/usr/lib/x86_64-linux-gnu/llama")
+    if(HL2_SHERPA_RUNTIME_LIBRARIES)
+        add_custom_command(TARGET hl2_gui POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${HL2_SHERPA_RUNTIME_LIBRARIES} "$<TARGET_FILE_DIR:hl2_gui>")
+    endif()
+    # DeepFilterNet (third_party/deepfilter/README.md); without it the DFN box stays off.
+    if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/deepfilter/libdeep_filter_ladspa.so")
+        add_custom_command(TARGET hl2_gui POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/deepfilter/libdeep_filter_ladspa.so"
+                "$<TARGET_FILE_DIR:hl2_gui>")
+    else()
+        message(WARNING "third_party/deepfilter/libdeep_filter_ladspa.so is missing (see the README there): DFN will be off.")
+    endif()
+    # The RTL-SDR helper, in rtlsdr/ beside the program as on Windows.
+    add_dependencies(hl2_gui t1_rtlsdr_helper)
+    add_custom_command(TARGET hl2_gui POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hl2_gui>/rtlsdr"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:t1_rtlsdr_helper>" "$<TARGET_FILE_DIR:hl2_gui>/rtlsdr")
+    if(TARGET t1_sdrplay_helper)   # in sdrplay/, when SDRplay's headers were there to build it
+        add_dependencies(hl2_gui t1_sdrplay_helper)
+        add_custom_command(TARGET hl2_gui POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hl2_gui>/sdrplay"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:t1_sdrplay_helper>" "$<TARGET_FILE_DIR:hl2_gui>/sdrplay")
+    endif()
+    return()   # Linux: what follows copies Windows runtime files beside the program
+endif()
 
 if(WDSP_RUNTIME_DLLS)
     add_custom_command(TARGET hl2_gui POST_BUILD

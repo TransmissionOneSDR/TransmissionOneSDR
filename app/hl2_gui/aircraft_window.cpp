@@ -121,7 +121,7 @@ AircraftWindow::AircraftWindow(Kind kind, QWidget* parent) : QMainWindow(parent)
         _balloonMhz->setSingleStep(0.01);
         _balloonMhz->setSuffix(" MHz");
         _balloonMhz->setValue(QSettings().value("balloons/mhz", 402.0).toDouble());
-        _balloonMhz->setToolTip("The balloon's frequency, to within a few kHz. To find it, listen around 400 to 406 MHz with Wide Spectrum for a "
+        _balloonMhz->setToolTip("The balloon's frequency, to within a few kHz. To find it, listen around 400 to 406 MHz with the spectrum zoomed out for a "
                                 "signal that ticks once a second, click it, then open this window.");
         row->addWidget(_balloonMhz);
         connect(_balloonMhz, &QDoubleSpinBox::valueChanged, this, [this](double mhz) {

@@ -1,3 +1,4 @@
+#include <cstddef>
 #include "hl2/ft8/ft4_whitening.hpp"
 
 namespace hl2::ft8 {
