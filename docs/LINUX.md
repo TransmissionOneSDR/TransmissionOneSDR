@@ -1,4 +1,4 @@
-# Transmission One SDR on Linux (experimental)
+# Transmission One SDR on Linux
 
 ## New in 0.2.1
 - **WebSDRs** (View menu): listen on KiwiSDR and UberSDR receivers over the internet, with noise reduction, FT8, FT4 and WSPR
