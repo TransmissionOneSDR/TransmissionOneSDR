@@ -31,7 +31,7 @@ const TooltipEntry kEntries[] = {
     // ---- Spectrum controls
     {"Spectrum/Zoom", "Zooms in on the spectrum."},
     {"Spectrum (RX2)/Zoom", "Zooms in on the spectrum."},
-    {"Spectrum/Pan", "Moves left and right when zoomed in."},
+    {"Spectrum/Pan", "Moves left and right when zoomed in, or with Wide out."},
     {"Spectrum (RX2)/Pan", "Moves left and right when zoomed in."},
     {"Waterfall AGC", "Adjusts the waterfall colours to suit the signal levels."},
     {"Spectrum/Level", "Moves the waterfall colour level up or down."},

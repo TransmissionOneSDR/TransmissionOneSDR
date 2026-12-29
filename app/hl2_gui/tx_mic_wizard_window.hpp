@@ -116,9 +116,8 @@ protected:
 
 private:
     void BuildUi();
-    bool eventFilter(QObject* watched, QEvent* event) override;   // content changed (a phase appeared or went away): re-fit the height
-    QTimer* _fitTimer = nullptr;
-    void FitHeightToContent();   // window height = content, up to 90% of the screen; anything taller scrolls
+    void resizeEvent(QResizeEvent* event) override;   // remembers the height the operator chooses
+    void KeepHeightOnScreen();   // never taller than the screen; the contents scroll
     void OnStartClicked();
     void OnLevelCheckContinueClicked();
     void OnApplyClicked();

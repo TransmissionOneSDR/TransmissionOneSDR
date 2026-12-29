@@ -40,6 +40,14 @@ SliceSettings SliceBank::Settings(int index) const {
     return _slices[static_cast<size_t>(index)].settings;
 }
 
+std::optional<double> SliceBank::SignalDb(int index) const {
+    if (index < 0 || index >= kMaxSlices) return std::nullopt;
+    std::lock_guard lock(_mutex);
+    const Slice& slice = _slices[static_cast<size_t>(index)];
+    if (!slice.settings.enabled || !slice.channel || std::abs(slice.settings.frequencyHz - _mainHz) > MaxOffsetHz()) return std::nullopt;
+    return slice.channel->GetMeter(RxaMeterType::SAv);
+}
+
 void SliceBank::Configure(int index, const SliceSettings& settings) {
     if (index < 0 || index >= kMaxSlices) return;
     // Building an RxChannel (OpenChannel + filter plans) takes a while, and ProcessAndMix holds the same mutex on the RX audio thread: create it
@@ -57,7 +65,8 @@ void SliceBank::Configure(int index, const SliceSettings& settings) {
     }
     std::lock_guard lock(_mutex);
     Slice& slice = _slices[static_cast<size_t>(index)];
-    if (fresh && !slice.channel) {
+    const bool isNew = fresh && !slice.channel;
+    if (isNew) {
         slice.channel = std::move(fresh);
         slice.appliedShiftHz = 1e12;
     }
@@ -66,6 +75,11 @@ void SliceBank::Configure(int index, const SliceSettings& settings) {
         if (settings.mode != slice.settings.mode || settings.filterLowHz != slice.settings.filterLowHz || settings.filterHighHz != slice.settings.filterHighHz || !slice.settings.enabled) {
             slice.channel->SetFilterBandwidth(settings.filterLowHz, settings.filterHighHz);
         }
+    }
+    if (slice.channel) {
+        if (isNew || settings.nr != slice.settings.nr) slice.channel->SetNoiseReductionEnabled(settings.nr);
+        if (isNew || settings.nr2 != slice.settings.nr2) slice.channel->SetSpectralNoiseReductionEnabled(settings.nr2);
+        if (isNew || settings.nnr != slice.settings.nnr) slice.channel->SetNeuralNoiseReductionEnabled(settings.nnr);
     }
     slice.settings = settings;
 }

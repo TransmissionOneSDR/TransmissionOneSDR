@@ -197,6 +197,10 @@ void AntennaAnalyzerWindow::BuildUi() {
     auto* designerButton = new QPushButton("Around Designer frequency", presetRow);
     connect(designerButton, &QPushButton::clicked, this, [this] {
         const double f = _mainWindow->DesignerFrequencyMhz();
+        if (f > _stopMhzSpin->maximum()) {   // a VHF/UHF design: nothing here can sweep it
+            _trimLabel->setText(QString("The Designer is set to %1 MHz, above what the radio can sweep. Measure it with a VHF/UHF analyzer.").arg(f, 0, 'f', 3));
+            return;
+        }
         _startMhzSpin->setValue(std::max(_startMhzSpin->minimum(), f * 0.94));
         _stopMhzSpin->setValue(std::min(_stopMhzSpin->maximum(), f * 1.06));
         _stepKhzSpin->setValue(hl2::antenna::SuggestedStepKhz(_startMhzSpin->value(), _stopMhzSpin->value()));

@@ -12,7 +12,7 @@
 // no tuner of its own, so the PC mixes the wanted frequency down to 0 Hz and decimates to the 192 kHz complex rate the rest of the app uses
 // for every receiver. Chain: mixer (4-lane complex oscillator, SSE2) -> FIR decimate by 8 -> two more FIR decimators whose factors multiply to
 // the rest -> 192 kHz I/Q. All filters are Kaiser-windowed sinc designs: flat to +-85 kHz, at least 80 dB against anything that would alias
-// into that band. Output orientation: a signal above the tuned frequency appears at a positive frequency (like the other radios).
+// into that band. Output orientation: a signal above the tuned frequency appears at a positive frequency (RadioLink turns it round for the app).
 // Amplitude: a full-scale sine at the tuned frequency gives a complex output of magnitude 1.0 (outputGain 2 makes up the real signal's
 // split into positive and negative frequency).
 namespace hl2::rx888 {

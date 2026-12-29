@@ -25,7 +25,12 @@ public:
     explicit VfoDisplayWidget(QWidget* parent = nullptr);
 
     void SetFrequencyHz(double hz);
+    /// The top of the range (60 MHz unless a VHF/UHF receiver is in use); more digits appear when it needs them.
+    void SetMaxHz(double hz);
     [[nodiscard]] double FrequencyHz() const { return _frequencyHz; }
+    /// Shows a frequency that is not this receiver's (the DAB channel), for looking at only: FrequencyHz() is unchanged and the
+    /// digits cannot be tuned. 0 goes back to the receiver's own.
+    void ShowElsewhereHz(double hz);
 
     // Mouse WHEEL step size, 2026-09-07 (real user-reported bug: "i select
     // the step but it does not apply it" - mouse-wheel tuning here used
@@ -81,6 +86,7 @@ private:
     // on _frequencyEdit) with room to spare.
     static constexpr int kDigitCount = 8;
 
+    void UpdateDigits();
     static double PlaceValue(int digitIndexFromRight);
     // Digit index (0 = rightmost/least significant), or -1 if x isn't over
     // any digit. Recomputes layout on the fly from current font metrics -
@@ -91,6 +97,9 @@ private:
     void RequestStep(int digitIndexFromRight, int direction);
 
     double _frequencyHz = 14'074'000.0;
+    double _maxHz = 60'000'000.0;
+    double _elsewhereHz = 0.0;   // above 0: what is drawn instead of _frequencyHz
+    int _digits = kDigitCount;   // 8, or more when _maxHz needs them
     int _hoverDigit = -1;
     // 1kHz - matches _tuneStepCombo's own construction-time default
     // (receiver_panel.cpp) until MainWindow's own OnTuneStepChanged pushes

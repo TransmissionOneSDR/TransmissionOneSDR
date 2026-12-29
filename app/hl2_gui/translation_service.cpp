@@ -155,7 +155,10 @@ bool TranslationService::ModelInstalled(const QString& modelId) const {
     const auto& model = hl2::translate::FindWhisperModel(modelId.toStdString());
     if (hl2::translate::IsArchiveModel(model)) {
         const QDir folder(ModelFilePath(modelId));
-        return FileIsAtLeast(folder.filePath(QString::fromLatin1(model.markerFile)), model.markerMegabytes) && folder.exists("tokens.txt");
+        // Since 2026-12-26 the Parakeet downloads keep the encoder's bulk in a second file; the earlier single-file layout still counts.
+        const QString marker = folder.filePath(QString::fromLatin1(model.markerFile));
+        const bool split = QFileInfo::exists(marker) && FileIsAtLeast(folder.filePath("encoder.int8.weights"), model.markerMegabytes);
+        return (split || FileIsAtLeast(marker, model.markerMegabytes)) && folder.exists("tokens.txt");
     }
     return FileIsAtLeast(ModelFilePath(modelId), model.approxMegabytes);
 }

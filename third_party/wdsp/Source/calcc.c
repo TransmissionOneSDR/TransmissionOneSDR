@@ -1098,7 +1098,9 @@ void destroy_calcc (CALCC a)
 		while (WaitForSingleObject(a->SemsPSCorr[i], 0) == WAIT_OBJECT_0);
 	InterlockedBitTestAndReset(&b->busy, 0);
 	ReleaseSemaphore(a->SemsPSCorr[4], 1, 0);
-	WaitForSingleObject(a->hCorrChangeExited, 500);
+	/* local patch (Transmission One SDR): the thread may start its wait for transmit audio after the reset above */
+	for (int i = 0; i < 100 && WaitForSingleObject(a->hCorrChangeExited, 10) != WAIT_OBJECT_0; i++)
+		InterlockedBitTestAndReset(&b->busy, 0);
 	CloseHandle(a->hCorrChangeExited);
 
 	ns_free(a->m_spline); a->m_spline = NULL;
@@ -1792,23 +1794,28 @@ void __cdecl doPSCorrChange(void* arg)
 					&a->util.s_calavg_restore);
 				if (!error)
 				{
+					/* local patch (Transmission One SDR): SetTXAiqc* takes the curves, then waits for transmit audio.
+					   Give them up first, or closing during that wait frees them twice. */
+					NS_Spline* m_spline = a->util.m_spline_restore;
+					NS_Spline* c_spline = a->util.c_spline_restore;
+					NS_Spline* s_spline = a->util.s_spline_restore;
+					a->util.m_spline_restore = NULL;
+					a->util.c_spline_restore = NULL;
+					a->util.s_spline_restore = NULL;
 					if (!InterlockedBitTestAndSet(&a->ctrl.running, 0))
 					{
 						SetTXAiqcStart(a->channel,
-							a->util.m_spline_restore, &a->util.m_calavg_restore, a->util.m_prev_y_restore,
-							a->util.c_spline_restore, &a->util.c_calavg_restore, a->util.c_prev_y_restore,
-							a->util.s_spline_restore, &a->util.s_calavg_restore, a->util.s_prev_y_restore);
+							m_spline, &a->util.m_calavg_restore, a->util.m_prev_y_restore,
+							c_spline, &a->util.c_calavg_restore, a->util.c_prev_y_restore,
+							s_spline, &a->util.s_calavg_restore, a->util.s_prev_y_restore);
 					}
 					else
 					{
 						SetTXAiqcSwap(a->channel,
-							a->util.m_spline_restore, &a->util.m_calavg_restore, a->util.m_prev_y_restore,
-							a->util.c_spline_restore, &a->util.c_calavg_restore, a->util.c_prev_y_restore,
-							a->util.s_spline_restore, &a->util.s_calavg_restore, a->util.s_prev_y_restore);
+							m_spline, &a->util.m_calavg_restore, a->util.m_prev_y_restore,
+							c_spline, &a->util.c_calavg_restore, a->util.c_prev_y_restore,
+							s_spline, &a->util.s_calavg_restore, a->util.s_prev_y_restore);
 					}
-					a->util.m_spline_restore = NULL;
-					a->util.c_spline_restore = NULL;
-					a->util.s_spline_restore = NULL;
 				}
 				else
 				{
@@ -1823,21 +1830,25 @@ void __cdecl doPSCorrChange(void* arg)
 				calc(a);
 				if (a->scOK)
 				{
-					if (!InterlockedBitTestAndSet(&a->ctrl.running, 0))
-					{
-						SetTXAiqcStart(a->channel, a->m_spline, &a->m_calavg, a->m_prev_y,
-							a->c_spline, &a->c_calavg, a->c_prev_y,
-							a->s_spline, &a->s_calavg, a->s_prev_y);
-					}
-					else
-					{
-						SetTXAiqcSwap(a->channel, a->m_spline, &a->m_calavg, a->m_prev_y,
-							a->c_spline, &a->c_calavg, a->c_prev_y,
-							a->s_spline, &a->s_calavg, a->s_prev_y);
-					}
+					/* local patch (Transmission One SDR): as for a restored file above */
+					NS_Spline* m_spline = a->m_spline;
+					NS_Spline* c_spline = a->c_spline;
+					NS_Spline* s_spline = a->s_spline;
 					a->m_spline = NULL;
 					a->c_spline = NULL;
 					a->s_spline = NULL;
+					if (!InterlockedBitTestAndSet(&a->ctrl.running, 0))
+					{
+						SetTXAiqcStart(a->channel, m_spline, &a->m_calavg, a->m_prev_y,
+							c_spline, &a->c_calavg, a->c_prev_y,
+							s_spline, &a->s_calavg, a->s_prev_y);
+					}
+					else
+					{
+						SetTXAiqcSwap(a->channel, m_spline, &a->m_calavg, a->m_prev_y,
+							c_spline, &a->c_calavg, a->c_prev_y,
+							s_spline, &a->s_calavg, a->s_prev_y);
+					}
 				}
 				InterlockedBitTestAndSet(&a->ctrl.calcdone, 0);
 				break;

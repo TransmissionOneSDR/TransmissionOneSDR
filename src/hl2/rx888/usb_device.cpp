@@ -239,7 +239,8 @@ void UsbDevice::StreamLoop(SampleCallback onSamples) {
     for (int i = 0; i < kReadsInFlight; ++i) {
         OVERLAPPED& ov = overlapped[static_cast<size_t>(i)];
         if (pending[static_cast<size_t>(i)]) {
-            WaitForSingleObject(ov.hEvent, 1000);
+            DWORD ignored = 0;
+            WinUsb_GetOverlappedResult(handle, &ov, &ignored, TRUE);   // until the cancel has finished: the buffers are freed on return
         }
         CloseHandle(ov.hEvent);
     }

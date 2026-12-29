@@ -8,6 +8,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
@@ -226,6 +227,9 @@ void AddRxMeterLookMenu(QMenu& menu, std::function<void()> changed) {
             static_cast<int>(SavedRxMeterLook()), [changed](int i) {
                 if (i == static_cast<int>(SavedRxMeterLook())) return;
                 QSettings().setValue("rxMeters/look", i);
+                for (QWidget* widget : QApplication::allWidgets()) {   // every HUD that shows the board, not only the RX meters' own
+                    if (auto* board = dynamic_cast<RxBoard*>(widget)) board->LookChanged();
+                }
                 if (changed) changed();
                 if (Handler()) Handler()();
             });
@@ -288,6 +292,18 @@ void RxBoard::resizeEvent(QResizeEvent* event) {
 void RxBoard::FitHeight() {
     setFixedHeight(width() * DesignHeight(SavedRxMeterLook()) / kDesignWidth);
     updateGeometry();
+}
+
+void RxBoard::SetHudHeight(int full) {
+    _hudHeight = full;
+    setFixedHeight(full * DesignHeight(SavedRxMeterLook()) / kDesignHeight);
+    updateGeometry();
+}
+
+void RxBoard::LookChanged() {
+    if (_hudHeight <= 0) return;   // in a window: the window fits the board itself
+    SetHudHeight(_hudHeight);
+    if (_refit) _refit();
 }
 
 void RxBoard::paintEvent(QPaintEvent*) {

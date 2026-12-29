@@ -233,6 +233,11 @@ void QRhiWaterfall3DWidget::PushRow(const std::vector<float>& row) {
     std::vector<float> columnDb = ResampleRowPeak(row, kTextureCols); // strongest value per column, so narrow signals survive the 3840 -> 512 fit
     if (_smoothingEnabled) columnDb = SmoothRowValues(columnDb, 1);
     _history.Push(columnDb);
+    if (!isVisible()) {   // the 2D waterfall is showing: colour it all from the history when this is next drawn
+        _pendingRows.clear();
+        _recolorPending = true;
+        return;
+    }
 
     std::vector<uint8_t> rowPixels(static_cast<size_t>(kTextureCols) * 4);
     const auto gradient = Waterfall3DGradient(_isRx2);

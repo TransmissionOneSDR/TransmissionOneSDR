@@ -25,8 +25,12 @@ CfcConfigWindow::CfcConfigWindow(MainWindow* mainWindow, QWidget* parent)
     EnableWindowOptionsMenu(this, {false, {}, {}, true});   // right-click: Settings and close (its controls are only worked in the window)
     BuildUi();
 
-    // Auto-height, 2026-09-06 - see auto_height_window.hpp's own remarks.
-    EnableAutoHeight(this, "cfcConfigWindow");
+    // Scrolls, and keeps the height the operator gives it - see ScrollFit (auto_height_window.hpp).
+    QSettings settings;
+    if (settings.contains("cfcConfigWindow/pos")) move(settings.value("cfcConfigWindow/pos").toPoint());
+    resize(settings.value("cfcConfigWindow/width", 820).toInt(), height());
+    QWidget* content = takeCentralWidget();   // or setting the scroll area as central widget would delete it
+    new ScrollFit(this, content, "cfcConfigWindow");
 }
 
 void CfcConfigWindow::closeEvent(QCloseEvent* event) {

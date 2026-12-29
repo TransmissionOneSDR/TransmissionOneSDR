@@ -107,21 +107,18 @@ TxMicWizardWindow::TxMicWizardWindow(MainWindow* mainWindow, QWidget* parent) : 
     EnableWindowOptionsMenu(this, {false, {}, {}, true});   // right-click: Settings and close (its controls are only worked in the window)
     BuildUi();
 
-    // Auto-height, 2026-09-06 - see auto_height_window.hpp's own remarks.
-    // Seeds an initial 640px width (matches the old fallback default)
-    // before EnableAutoHeight, which itself only overrides width if a
-    // persisted one already exists - height is always auto from here.
-    // The window has outgrown the screen once the results show, so it scrolls vertically (2026-10-09, user: "needs a vertical scroll bar").
-    // Saved width and position are restored as before; the height fits the content up to 90% of the screen and the rest scrolls.
+    // Opens short, with the rest scrolled, and keeps the height the operator gives it (2026-12-22, user: "it is too tall to fit the
+    // screen"). It used to stretch to its contents, up to 90% of the screen, which also undid any resizing.
     QSettings settings;
     if (settings.contains("txMicWizardWindow/pos")) move(settings.value("txMicWizardWindow/pos").toPoint());
-    resize(std::clamp(settings.value("txMicWizardWindow/width", 640).toInt(), 640, 1100), height());
-    FitHeightToContent();
+    resize(std::clamp(settings.value("txMicWizardWindow/width", 640).toInt(), 640, 1100),
+           std::max(300, settings.value("txMicWizardWindow/height", 700).toInt()));
+    KeepHeightOnScreen();
 }
 
-bool TxMicWizardWindow::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::LayoutRequest && _fitTimer && isVisible()) _fitTimer->start();
-    return QMainWindow::eventFilter(watched, event);
+void TxMicWizardWindow::resizeEvent(QResizeEvent* event) {
+    QMainWindow::resizeEvent(event);
+    if (isVisible() && !isMaximized()) QSettings().setValue("txMicWizardWindow/height", height());
 }
 
 namespace {
@@ -134,17 +131,13 @@ QStringList ShownProfileNames(const QStringList& storedNames) {
 }
 } // namespace
 
-void TxMicWizardWindow::FitHeightToContent() {
-    auto* scroll = qobject_cast<QScrollArea*>(centralWidget());
-    if (!scroll || !scroll->widget()) return;
-    // The screen the window is on (not always the primary one), less the title bar and borders. Never taller than what can be seen, and
-    // moved up if growing would push its bottom off the screen (2026-11-28, user: "the tx mic wizard page needs vertical scroll bars").
+void TxMicWizardWindow::KeepHeightOnScreen() {
+    // The screen the window is on (not always the primary one), less the title bar and borders.
     const QScreen* shownOn = screen() ? screen() : QGuiApplication::primaryScreen();
     const QRect usable = shownOn ? shownOn->availableGeometry() : QRect(0, 0, 1000, 1000);
     const int frameExtra = std::max(0, frameGeometry().height() - height());
     const int cap = std::max(300, std::min(static_cast<int>(usable.height() * 0.9), usable.height() - frameExtra));
-    const int wanted = scroll->widget()->sizeHint().height() + 8;
-    resize(width(), std::clamp(wanted, 300, cap));
+    if (height() > cap) resize(width(), cap);
     KeepOnAScreen(this);
     const int overhang = pos().y() + height() + frameExtra - (usable.y() + usable.height());
     if (overhang > 0) move(pos().x(), std::max(usable.y(), pos().y() - overhang));
@@ -594,12 +587,6 @@ void TxMicWizardWindow::BuildUi() {
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     scroll->setWidget(central);
     setCentralWidget(scroll);
-    // Each phase (noise check, level check, recording, results) shows or hides groups: grow or shrink the window to fit, as it always did.
-    _fitTimer = new QTimer(this);
-    _fitTimer->setSingleShot(true);
-    _fitTimer->setInterval(0);
-    connect(_fitTimer, &QTimer::timeout, this, [this] { FitHeightToContent(); });
-    central->installEventFilter(this);
 }
 
 std::vector<double> TxMicWizardWindow::BatchWidthsHzTicked() const {
@@ -633,6 +620,7 @@ void TxMicWizardWindow::showEvent(QShowEvent* event) {
         _styleCombo->setCurrentIndex(saved < -0.5 ? 0 : (saved > 0.5 ? 2 : 1));
     }
     RefreshBandwidthStatus();
+    KeepHeightOnScreen();   // now the screen it is really on is known
 }
 
 void TxMicWizardWindow::SetStep(int step, const QString& text) {
@@ -1079,7 +1067,6 @@ void TxMicWizardWindow::ShowAnalysisResult(const hl2::audio::TxMicAnalysisResult
             _reworkLabel->setText("Reworked with your new choice. Press Apply to use it (the wizard's profiles are already updated).");
         }
     }
-    FitHeightToContent();
 }
 
 void TxMicWizardWindow::OnRoomNoiseLearned(bool ok, const QString& text) {

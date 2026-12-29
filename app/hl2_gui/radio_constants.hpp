@@ -552,6 +552,14 @@ extern const std::array<Band, 14> kSwlBands;
 // Shortwave broadcast bands in the Band dropdown (2026-10-29, user: add shortwave bands): the combo holds kBands first, then the kSwlBands
 // entries after L/MW's neighbours - combo index kBands.size() + i is kSwlBands[i]. Every combo index maps to a Band through this.
 [[nodiscard]] const Band* BandForComboIndex(int index);
+// VHF/UHF amateur bands (2026-12-22, user: the list of bands needs them): they follow the shortwave entries in the Band dropdown. Only a
+// receiver that reaches them (the USB ones) can use them; the buttons are greyed out otherwise. PMR446 (licence-free walkie-talkies) is
+// listed with them for listening.
+extern const std::array<Band, 5> kVhfBands;
+/// Combo index of the first VHF/UHF band; the shortwave bands are the entries from kBands.size() up to here.
+[[nodiscard]] int FirstVhfComboIndex();
+/// Combo index of the VHF/UHF band containing `hz`, or -1.
+[[nodiscard]] int VhfComboIndexForFreq(uint32_t hz);
 /// Combo index of the shortwave band containing `hz`, or -1 (L/MW is not offered: it is not shortwave).
 [[nodiscard]] int ShortwaveComboIndexForFreq(uint32_t hz);
 

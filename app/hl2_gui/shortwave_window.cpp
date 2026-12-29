@@ -47,7 +47,7 @@ ShortwaveWindow::ShortwaveWindow(ShortwaveSchedule* schedule, QWidget* parent) :
     auto* filterRow = new QHBoxLayout;
     _bandCombo = new QComboBox(central);
     _bandCombo->addItem("All bands");
-    for (int i = static_cast<int>(kBands.size()); BandForComboIndex(i); ++i) _bandCombo->addItem(BandForComboIndex(i)->Name, i);
+    for (int i = static_cast<int>(kBands.size()); i < FirstVhfComboIndex(); ++i) _bandCombo->addItem(BandForComboIndex(i)->Name, i);
     _filterEdit = new QLineEdit(central);
     _filterEdit->setPlaceholderText("Filter: station, language, target area, country...");
     _filterEdit->setClearButtonEnabled(true);

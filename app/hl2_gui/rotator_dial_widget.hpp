@@ -97,6 +97,7 @@ private:
     int _azimuthDeg = 0;
     bool _hasTarget = false;
     int _targetDeg = 0;
+    int _beamDeg = 0;   // the antenna's beam width, shaded on the map dial; 0 = not shown (QSettings rotator/beamDeg)
 };
 
 } // namespace hl2::gui

@@ -1,4 +1,5 @@
 #include "rx1_window.hpp"
+#include "radio_link.hpp"
 #include "rx_offset_buttons.hpp"
 #include "spectrum_rows_overlay.hpp"
 #include "settings_window.hpp"
@@ -306,13 +307,32 @@ void Rx1Window::BuildUi() {
         swButton->setObjectName("modeQuickButton");
         swButton->setCheckable(true);
         auto* swMenu = new QMenu(swButton);
-        for (int i = static_cast<int>(kBands.size()); BandForComboIndex(i); ++i) {
+        for (int i = static_cast<int>(kBands.size()); i < FirstVhfComboIndex(); ++i) {
             const Band* band = BandForComboIndex(i);
             swMenu->addAction(band->Name, this, [this, i] { _mainWindow->_bandCombo->setCurrentIndex(i); });
         }
         swButton->setMenu(swMenu);
         bandRowLayout->addWidget(swButton);
         _bandButtonGroup->addButton(swButton, 1000);
+    }
+    // VHF/UHF (2026-12-22): one "V/UHF" menu button after it; a band the radio cannot reach is greyed out.
+    {
+        auto* vhfButton = new QPushButton("V/UHF", bandRow);
+        vhfButton->setObjectName("modeQuickButton");
+        vhfButton->setCheckable(true);
+        vhfButton->setToolTip("VHF and UHF bands (6m, 4m, 2m, 70cm) and PMR446. Greyed-out bands are beyond this radio.");
+        auto* vhfMenu = new QMenu(vhfButton);
+        for (int i = FirstVhfComboIndex(); BandForComboIndex(i); ++i) {
+            QAction* action = vhfMenu->addAction(BandForComboIndex(i)->Name, this, [this, i] { _mainWindow->_bandCombo->setCurrentIndex(i); });
+            action->setData(i);
+        }
+        connect(vhfMenu, &QMenu::aboutToShow, this, [this, vhfMenu] {
+            for (QAction* action : vhfMenu->actions())
+                action->setEnabled(BandForComboIndex(action->data().toInt())->DefaultHz <= _mainWindow->MaxTuneMhz() * 1e6);
+        });
+        vhfButton->setMenu(vhfMenu);
+        bandRowLayout->addWidget(vhfButton);
+        _bandButtonGroup->addButton(vhfButton, 1001);
     }
     headerGroupLayout->addWidget(bandRow);
     _bandRow = bandRow;
@@ -348,12 +368,13 @@ void Rx1Window::BuildUi() {
     modeRowLayout->setSpacing(3);
     _modeButtonGroup = new QButtonGroup(modeRow);
     static const std::pair<const char*, int> kModeQuickButtons[] = {
-        {"LSB", 0}, {"USB", 1}, {"AM", 2}, {"FM", 3}, {"CW-L", 4}, {"CW-U", 5}, {"DIGU", 6}, {"DIGL", 7}, {"SAM", 8}, {"DSB", 9},
+        {"LSB", 0}, {"USB", 1}, {"AM", 2}, {"FM", 3}, {"CW-L", 4}, {"CW-U", 5}, {"DIGU", 6}, {"DIGL", 7}, {"SAM", 8}, {"DSB", 9}, {"WFM", 10},
     };
     for (const auto& [label, comboIndex] : kModeQuickButtons) {
         auto* modeButton = new QPushButton(label, modeRow);
         modeButton->setObjectName("modeQuickButton");
         modeButton->setCheckable(true);
+        if (comboIndex == 10) modeButton->setToolTip("Broadcast FM radio (mono), 88 to 108 MHz. Needs a receiver that tunes there: SDRplay or RTL-SDR.");
         modeRowLayout->addWidget(modeButton);
         _modeButtonGroup->addButton(modeButton, comboIndex);
         connect(modeButton, &QPushButton::clicked, this, [this, comboIndex] {
@@ -363,6 +384,16 @@ void Rx1Window::BuildUi() {
             SyncModeButtonsFromCombo();
         });
     }
+    // DAB beside the modes. It is not an RX1 mode (it takes the receiver over, in its own window), so the button does not stay lit.
+    auto* dabButton = new QPushButton("DAB", modeRow);
+    dabButton->setObjectName("modeQuickButton");
+    dabButton->setToolTip("Open DAB digital radio (SDRplay only). Press Start in the DAB window; the main connection pauses and comes back on Stop, and the frequency readout shows the DAB channel meanwhile. Opening DAB switches FreeDV off.");
+    modeRowLayout->addWidget(dabButton);
+    if (!ReceiverInstalled(kRadioTypeSdrPlay)) {
+        dabButton->setEnabled(false);
+        dabButton->setToolTip("DAB needs an SDRplay receiver: run the installer again and tick SDRplay support.");
+    }
+    connect(dabButton, &QPushButton::clicked, this, [this] { _mainWindow->ShowDabWindow(); });
     // FreeDV beside the modes: receive and transmit on RX1.
     auto* freeDvButton = new QPushButton("FreeDV", modeRow);
     freeDvButton->setObjectName("modeQuickButton");
@@ -741,8 +772,10 @@ void Rx1Window::SyncModeButtonsFromCombo() {
     if (QAbstractButton* button = _modeButtonGroup->button(freeDv ? kFreeDvButtonId : combo->currentIndex())) {
         button->setChecked(true);
     }
+    // WFM (10) is only for a receiver that tunes there.
+    static const bool wfm = ReceiverInstalled(kRadioTypeSdrPlay) || ReceiverInstalled(kRadioTypeRtlSdr);
     for (QAbstractButton* button : _modeButtonGroup->buttons()) {
-        button->setEnabled(combo->isEnabled());
+        button->setEnabled(combo->isEnabled() && (wfm || _modeButtonGroup->id(button) != 10));
     }
 }
 
@@ -751,7 +784,7 @@ void Rx1Window::SyncBandButtonsFromCombo() {
     if (!combo || !_bandButtonGroup) return;
     const int current = combo->currentIndex();
     const bool shortwave = current >= static_cast<int>(kBands.size());
-    if (QAbstractButton* button = _bandButtonGroup->button(shortwave ? 1000 : current)) {
+    if (QAbstractButton* button = _bandButtonGroup->button(current >= FirstVhfComboIndex() ? 1001 : shortwave ? 1000 : current)) {
         button->setChecked(true);
     }
     for (QAbstractButton* button : _bandButtonGroup->buttons()) {

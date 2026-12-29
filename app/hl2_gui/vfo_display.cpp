@@ -22,8 +22,8 @@ namespace {
 // slot. Kept as the one place this ordering is defined - DigitRect and
 // DigitIndexAt both walk this same array so hit-testing can never drift
 // from what's actually painted.
-constexpr int kLayoutOrder[10] = {7, 6, -1, 5, 4, 3, -1, 2, 1, 0};
-constexpr double kMaxHz = 60'000'000.0; // matches _frequencyEdit's QDoubleValidator(0.0, 60.0)
+// Digits 9 and 8 are only shown for VHF/UHF receivers (see SetMaxHz).
+constexpr int kLayoutOrder[12] = {9, 8, 7, 6, -1, 5, 4, 3, -1, 2, 1, 0};
 constexpr int kDigitPt = 31;        // digit font size (was 24, then 34; user 2026-10-15: larger, then "a tiny bit smaller")
 constexpr int kUnitPt = 14;         // the "MHz" suffix
 constexpr int kDisplayHeight = 74;  // widget height that fits the digits
@@ -47,7 +47,7 @@ void VfoDisplayWidget::SetOverlayStyle(bool on) {
 
 QRect VfoDisplayWidget::VisibleTextRect() const {
     QFontMetrics unitFm(QFont("Consolas", kUnitPt));
-    QRect r = DigitRect(kDigitCount - 1).united(DigitRect(0));
+    QRect r = DigitRect(_digits - 1).united(DigitRect(0));
     r.setRight(r.right() + unitFm.horizontalAdvance(" MHz") + 8);
     // A little margin around the text; also the area other overlays (DX labels) keep clear of.
     return r.adjusted(-8, -3, 4, 5).intersected(rect());
@@ -58,13 +58,13 @@ void VfoDisplayWidget::UpdateOverlayMask() {
     // A mask also clips painting, so it must cover everything drawn (digits, dots, "MHz", the 2 px drop shadow) and no more:
     // anything outside it falls through to the spectrum behind.
     QFontMetrics unitFm(QFont("Consolas", kUnitPt));
-    QRect r = DigitRect(kDigitCount - 1).united(DigitRect(0));
+    QRect r = DigitRect(_digits - 1).united(DigitRect(0));
     r.setRight(r.right() + unitFm.horizontalAdvance(" MHz") + 8);
     setMask(QRegion(r.adjusted(0, 0, 3, 3).intersected(rect())));
 }
 
 void VfoDisplayWidget::SetFrequencyHz(double hz) {
-    _frequencyHz = std::clamp(hz, 0.0, kMaxHz);
+    _frequencyHz = std::clamp(hz, 0.0, _maxHz);
     update();
 }
 
@@ -86,7 +86,7 @@ QSize VfoDisplayWidget::sizeHint() const {
     // accounted for here so the widget reserves room for it.
     QFontMetrics unitFm(QFont("Consolas", kUnitPt));
     const int unitWidth = unitFm.horizontalAdvance(" MHz");
-    return QSize(kDigitCount * digitWidth + 2 * dotWidth + unitWidth + 4 + 24, kDisplayHeight);
+    return QSize(_digits * digitWidth + 2 * dotWidth + unitWidth + 4 + 24, kDisplayHeight);
 }
 
 QRect VfoDisplayWidget::DigitRect(int digitIndexFromRight) const {
@@ -99,6 +99,7 @@ QRect VfoDisplayWidget::DigitRect(int digitIndexFromRight) const {
 
     int x = 12;
     for (int slot : kLayoutOrder) {
+        if (slot >= _digits) continue;
         const int w = (slot == -1) ? dotWidth : digitWidth;
         if (slot == digitIndexFromRight && slot != -1) return QRect(x, top, w, textHeight);
         x += w;
@@ -114,6 +115,7 @@ int VfoDisplayWidget::DigitIndexAt(int x) const {
 
     int cx = 12;
     for (int slot : kLayoutOrder) {
+        if (slot >= _digits) continue;
         const int w = (slot == -1) ? dotWidth : digitWidth;
         if (x >= cx && x < cx + w) return slot; // -1 for a dot slot = "not over a digit"
         cx += w;
@@ -122,9 +124,9 @@ int VfoDisplayWidget::DigitIndexAt(int x) const {
 }
 
 void VfoDisplayWidget::RequestStep(int digitIndexFromRight, int direction) {
-    if (digitIndexFromRight < 0 || !isEnabled()) return;
+    if (digitIndexFromRight < 0 || !isEnabled() || _elsewhereHz > 0.0) return;
     const double delta = PlaceValue(digitIndexFromRight) * direction;
-    const double target = std::clamp(_frequencyHz + delta, 0.0, kMaxHz);
+    const double target = std::clamp(_frequencyHz + delta, 0.0, _maxHz);
     emit FrequencyChangeRequested(target);
 }
 
@@ -138,12 +140,12 @@ void VfoDisplayWidget::wheelEvent(QWheelEvent* event) {
     // digit's own upper/lower half (RequestStep, via mousePressEvent) is
     // deliberately untouched and still uses PlaceValue.
     const int digit = DigitIndexAt(event->position().toPoint().x());
-    if (digit < 0 || !isEnabled()) {
+    if (digit < 0 || !isEnabled() || _elsewhereHz > 0.0) {
         event->ignore();
         return;
     }
     const int direction = event->angleDelta().y() > 0 ? 1 : -1;
-    const double target = std::clamp(_frequencyHz + _wheelStepHz * direction, 0.0, kMaxHz);
+    const double target = std::clamp(_frequencyHz + _wheelStepHz * direction, 0.0, _maxHz);
     emit FrequencyChangeRequested(target);
     event->accept();
 }
@@ -184,7 +186,9 @@ void VfoDisplayWidget::paintEvent(QPaintEvent* /*event*/) {
     p.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 8, 8);
     }
 
-    const QString digits = QString::number(static_cast<qint64>(std::llround(_frequencyHz))).rightJustified(kDigitCount, '0');
+    const bool elsewhere = _elsewhereHz > 0.0;
+    const double shownHz = elsewhere ? _elsewhereHz : _frequencyHz;
+    const QString digits = QString::number(static_cast<qint64>(std::llround(shownHz))).rightJustified(_digits, '0');
 
     QFont font("Consolas", kDigitPt, QFont::DemiBold);
     p.setFont(font);
@@ -196,6 +200,7 @@ void VfoDisplayWidget::paintEvent(QPaintEvent* /*event*/) {
 
     int x = 12;
     for (int slot : kLayoutOrder) {
+        if (slot >= _digits) continue;
         if (slot == -1) {
             p.setPen(QColor("#7a7a7e"));
             if (_overlayStyle) { p.setPen(QColor(0, 0, 0, 200)); p.drawText(QRect(x + 2, top + 2, dotWidth, textHeight), Qt::AlignCenter, "."); p.setPen(QColor("#7a7a7e")); }
@@ -203,11 +208,12 @@ void VfoDisplayWidget::paintEvent(QPaintEvent* /*event*/) {
             x += dotWidth;
             continue;
         }
-        const bool hovered = isEnabled() && slot == _hoverDigit;
+        const bool hovered = isEnabled() && !elsewhere && slot == _hoverDigit;
         // 2026-09-21 (user): the digits themselves use this receiver's accent color too (the "MHz" suffix already
         // did); the hovered digit steps to the lighter accent so the hover cue is still visible.
-        p.setPen(hovered ? AccentLightColor(_accentPresetOverride) : (isEnabled() ? AccentColor(_accentPresetOverride) : QColor("#5a5a5e")));
-        const QChar ch = digits.at(kDigitCount - 1 - slot);
+        p.setPen(hovered ? AccentLightColor(_accentPresetOverride) : (isEnabled() || elsewhere ? AccentColor(_accentPresetOverride) : QColor("#5a5a5e")));
+        QChar ch = digits.at(_digits - 1 - slot);
+        if (slot >= kDigitCount && shownHz < PlaceValue(slot)) ch = QChar(' ');
         if (_overlayStyle) { // soft shadow so the digits stay readable over the trace
             const QPen keep = p.pen();
             p.setPen(QColor(0, 0, 0, 200));
@@ -348,6 +354,30 @@ void ReleaseVfoFromSpectrum(VfoDisplayWidget* vfo, QWidget* meter) {
         if (auto* meterWidget = dynamic_cast<MeterWidget*>(meter)) meterWidget->SetLabelsBeside(false);
         meter->setStyleSheet(QString());
     }
+}
+
+void VfoDisplayWidget::SetMaxHz(double hz) {
+    _maxHz = std::max(hz, 1.0);
+    _frequencyHz = std::min(_frequencyHz, _maxHz);
+    UpdateDigits();
+}
+
+void VfoDisplayWidget::ShowElsewhereHz(double hz) {
+    if (hz == _elsewhereHz) return;
+    if (_elsewhereHz <= 0.0) setProperty("ownToolTip", toolTip());
+    _elsewhereHz = std::max(hz, 0.0);
+    setToolTip(_elsewhereHz > 0.0 ? QStringLiteral("The DAB channel now playing. Your own frequency comes back when DAB is stopped.")
+                                  : property("ownToolTip").toString());
+    _hoverDigit = -1;
+    UpdateDigits();
+}
+
+void VfoDisplayWidget::UpdateDigits() {
+    _digits = std::max(kDigitCount, static_cast<int>(QString::number(static_cast<qint64>(std::max(_maxHz, _elsewhereHz))).size()));
+    setMinimumWidth(sizeHint().width());
+    updateGeometry();
+    if (auto* positioner = qvariant_cast<QObject*>(property("overlayPositioner"))) static_cast<VfoOverlayPositioner*>(positioner)->Reposition();
+    update();
 }
 
 } // namespace hl2::gui

@@ -26,7 +26,8 @@ warren@wpratt.com
 
 #include "comm.h"
 
-DEXP pdexp[4];
+// T1: was [4]; the id is a channel number, and the TX Mic Wizard's scratch channel is 29, which wrote past the end.
+DEXP pdexp[MAX_CHANNELS];
 
 DELRING calc_delring (int rsize, int size, int delay, double* in, double* out)
 {

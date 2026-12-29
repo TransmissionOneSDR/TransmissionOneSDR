@@ -1,4 +1,5 @@
 #include "rx_spots_panel.hpp"
+#include "rotator_pointing.hpp"
 #include "contact_time.hpp"
 
 #include <algorithm>
@@ -85,6 +86,16 @@ RxSpotsPanel::RxSpotsPanel(MainWindow* mainWindow, bool isRx2, QWidget* parent)
     _table->setSortingEnabled(true);
     _table->setItemDelegate(new PulseRowDelegate(_table));
     connect(_table, &QTableWidget::cellDoubleClicked, this, &RxSpotsPanel::OnCellDoubleClicked);
+    AttachPointAntennaMenu(_table, [this](int row) {
+        PointSpec spec;
+        const QTableWidgetItem* first = _table->item(row, 0);   // carries which spot this row is, however the table is sorted
+        const int index = first ? first->data(Qt::UserRole).toInt() : -1;
+        if (index >= 0 && index < static_cast<int>(_displayedSpots.size())) {
+            spec.call = QString::fromStdString(_displayedSpots[static_cast<size_t>(index)].dx);
+            spec.band = QString::fromStdString(_displayedSpots[static_cast<size_t>(index)].band);
+        }
+        return spec;
+    });
     layout->addWidget(_table);
     SetDxBoardHooks(mainWindow->MakeDxHooks());
     _board = new DxBoard(isRx2 ? 2 : 1, this);

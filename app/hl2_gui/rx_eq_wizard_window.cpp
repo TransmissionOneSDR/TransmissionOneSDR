@@ -34,7 +34,6 @@ RxEqWizardWindow::RxEqWizardWindow(MainWindow* mainWindow, QWidget* parent) : QM
     QSettings settings;
     if (settings.contains("rxEqWizardWindow/pos")) move(settings.value("rxEqWizardWindow/pos").toPoint());
     resize(std::clamp(settings.value("rxEqWizardWindow/width", 640).toInt(), 640, 1100), height());
-    _scrollFit->Fit();
 }
 
 void RxEqWizardWindow::closeEvent(QCloseEvent* event) {
@@ -150,7 +149,7 @@ void RxEqWizardWindow::BuildUi() {
     _applyStatusLabel->setAlignment(Qt::AlignRight);
     layout->addWidget(_applyStatusLabel);
 
-    _scrollFit = new ScrollFit(this, central);
+    new ScrollFit(this, central, "rxEqWizardWindow");
 }
 
 void RxEqWizardWindow::OnStartClicked() { _mainWindow->StartRxEqCalibration(); }
@@ -185,7 +184,6 @@ void RxEqWizardWindow::OnCalibrationFinished(const std::vector<double>& suggeste
 
     _resultsGroup->setVisible(true);
     _applyButton->setEnabled(true);
-    _scrollFit->Fit();
 }
 
 void RxEqWizardWindow::OnCalibrationFailed(const QString& reason) {

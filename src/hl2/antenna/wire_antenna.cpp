@@ -40,6 +40,16 @@ double DefaultRatio(AntennaType type) {
 
 double Wavelength(double mhz) { return kC / mhz; }
 
+// VHF/UHF elements are thick for their length, so they resonate shorter than thin wire: an extra factor on the open-ended lengths
+// (1.0 on HF). Planning estimate: about 1.2 % less for each tenfold drop in the half-wave / diameter ratio below 1000.
+double ThickElementFactor(const DesignInput& in) {
+    const double f = std::max(0.1, in.frequencyMhz);
+    if (f <= kVhfFromMhz) return 1.0;
+    const double slenderness = Wavelength(f) / 2.0 / (std::max(0.05, in.wireDiameterMm) / 1000.0);
+    const double drop = 0.012 * std::max(0.0, std::log10(1000.0 / std::max(10.0, slenderness)));
+    return (kEndEffect - drop) / kEndEffect;
+}
+
 // Characteristic impedance of a thin dipole of total length `lengthM`: 120 (ln(L/a) - 1).
 double DipoleZc(double lengthM, double diameterMm) {
     const double radius = std::max(0.05, diameterMm) / 2000.0;
@@ -110,6 +120,23 @@ Model ModelFor(const DesignInput& in, double lengthM) {
         m.r = 105.0;
         m.q = 7.0;
         break;
+    case AntennaType::JPole:
+    case AntennaType::SlimJim:
+        m.r = 50.0;   // set by where the coax is tapped on the stub
+        m.q = 14.0;
+        break;
+    case AntennaType::VerticalDipole:
+        m.r = 73.0;
+        m.q = DipoleZc(lengthM, in.wireDiameterMm) / (2.0 * m.r);
+        break;
+    case AntennaType::GroundPlane:
+        m.r = 50.0;   // the slope of the radials brings the 36 ohm of a flat ground plane up to about this
+        m.q = DipoleZc(2.0 * lengthM, in.wireDiameterMm) / (2.0 * m.r);
+        break;
+    case AntennaType::FiveEighthWave:
+        m.r = 50.0;   // once the coil has cancelled the reactance
+        m.q = 8.0;
+        break;
     }
     m.q = std::clamp(m.q, 2.0, 40.0);
     return m;
@@ -139,6 +166,11 @@ const char* TypeName(AntennaType type) {
     case AntennaType::Moxon: return "Wire Moxon rectangle beam";
     case AntennaType::Quad2: return "Wire quad beam, 2 elements";
     case AntennaType::DeltaBeam2: return "Wire delta loop beam, 2 elements";
+    case AntennaType::JPole: return "J-pole (VHF/UHF vertical)";
+    case AntennaType::VerticalDipole: return "Vertical dipole (half-wave)";
+    case AntennaType::GroundPlane: return "Ground plane (drooping radials)";
+    case AntennaType::FiveEighthWave: return "5/8-wave vertical";
+    case AntennaType::SlimJim: return "Slim Jim (VHF/UHF vertical)";
     }
     return "";
 }
@@ -196,7 +228,8 @@ Design ComputeDesign(const DesignInput& in) {
     const double f = std::max(0.1, in.frequencyMhz);
     const double lambda = Wavelength(f);
     const double vf = std::clamp(in.velocityFactor, 0.8, 1.0);
-    const double halfWave = lambda / 2.0 * kEndEffect * vf;
+    const double thick = ThickElementFactor(in);
+    const double halfWave = lambda / 2.0 * kEndEffect * vf * thick;
     char note[768];
     switch (in.type) {
     case AntennaType::Dipole:
@@ -221,7 +254,7 @@ Design ComputeDesign(const DesignInput& in) {
         std::snprintf(note, sizeof(note), "Feed one third of the way along through a 4:1 current balun. It also works on the even harmonics, but the match on the other bands is only fair.");
         break;
     case AntennaType::QuarterWaveVertical:
-        d.totalWireM = lambda / 4.0 * kEndEffect * vf;
+        d.totalWireM = lambda / 4.0 * kEndEffect * vf * thick;
         d.legM = d.totalWireM;
         std::snprintf(note, sizeof(note), "Lay at least four quarter-wave radials (more is better; sloping them down at 45 degrees raises the feed resistance towards 50 ohms). Radial count matters more than their exact length.");
         break;
@@ -242,7 +275,7 @@ Design ComputeDesign(const DesignInput& in) {
         break;
     }
     case AntennaType::Yagi2: {
-        const double refl = lambda * 0.495 * vf, driven = lambda * 0.473 * vf, spacing = lambda * 0.2;
+        const double refl = lambda * 0.495 * vf * thick, driven = lambda * 0.473 * vf * thick, spacing = lambda * 0.2;
         d.totalWireM = refl + driven;
         d.drivenWireM = driven;
         d.dimensions = {{"Reflector (rear element)", refl}, {"Driven element (centre fed)", driven}, {"Spacing, reflector to driven", spacing}};
@@ -252,7 +285,7 @@ Design ComputeDesign(const DesignInput& in) {
         break;
     }
     case AntennaType::Yagi3: {
-        const double refl = lambda * 0.495 * vf, driven = lambda * 0.473 * vf, dir = lambda * 0.44 * vf, spacing = lambda * 0.2;
+        const double refl = lambda * 0.495 * vf * thick, driven = lambda * 0.473 * vf * thick, dir = lambda * 0.44 * vf * thick, spacing = lambda * 0.2;
         d.totalWireM = refl + driven + dir;
         d.drivenWireM = driven;
         d.dimensions = {{"Reflector (rear element)", refl}, {"Driven element (centre fed)", driven}, {"Director (front element)", dir},
@@ -263,7 +296,7 @@ Design ComputeDesign(const DesignInput& in) {
         break;
     }
     case AntennaType::Moxon: {
-        const double a = lambda * 0.368 * vf, b = lambda * 0.0486 * vf, c = lambda * 0.013 * vf, dd = lambda * 0.068 * vf;
+        const double a = lambda * 0.368 * vf * thick, b = lambda * 0.0486 * vf * thick, c = lambda * 0.013 * vf, dd = lambda * 0.068 * vf * thick;
         d.totalWireM = (a + 2.0 * b) + (a + 2.0 * dd);
         d.drivenWireM = a + 2.0 * b;
         d.dimensions = {{"A: width (straight part of both elements)", a},       {"B: driven element tail, each end", b},
@@ -299,8 +332,52 @@ Design ComputeDesign(const DesignInput& in) {
         std::snprintf(note, sizeof(note), "Two triangular loops hung point-up from a boom or ropes, fed at the middle of the driven delta's bottom side through a 2:1 balun (about 105 ohm). It needs less height than a quad of the same band and the apex can hang from one support.");
         break;
     }
+    case AntennaType::JPole: {
+        const double longSide = lambda * 0.72 * vf * thick, stub = lambda * 0.24 * vf * thick;
+        d.totalWireM = longSide + stub;
+        d.drivenWireM = longSide;
+        d.legM = longSide;
+        d.dimensions = {{"Long element, from the bottom joint", longSide}, {"Short element (stub)", stub},
+                        {"Gap between the two, centre to centre", lambda * 0.025}, {"Coax tap above the bottom joint", lambda * 0.024}};
+        std::snprintf(note, sizeof(note), "A vertical with no radials: coax centre to the long element and braid to the short one at the tap, then slide the tap for the lowest SWR. Put a few turns of coax (a choke) just below it, and keep metal away from the sides.");
+        break;
+    }
+    case AntennaType::VerticalDipole:
+        d.totalWireM = halfWave;
+        d.legM = halfWave / 2.0;
+        std::snprintf(note, sizeof(note), "Stood on end for vertical polarisation, as FM and repeaters use. Coax centre to the top half. Take the feed line away sideways for at least a quarter wave (not down alongside the lower half) with a choke at the feed point, and use a mast that does not conduct, or hold the dipole well out from it.");
+        break;
+    case AntennaType::GroundPlane: {
+        const double radiator = lambda / 4.0 * kEndEffect * vf * thick;
+        d.totalWireM = radiator;
+        d.legM = radiator;
+        d.dimensions = {{"Each of the four radials", radiator * 1.05}};
+        std::snprintf(note, sizeof(note), "Coax centre to the upright, braid to the four radials, spaced evenly and sloping down at about 45 degrees. Bending the radials further down raises the feed resistance, flatter lowers it, so use that to get the best SWR.");
+        break;
+    }
+    case AntennaType::FiveEighthWave: {
+        const double radiator = lambda * 0.625 * kEndEffect * vf * thick;
+        d.totalWireM = radiator;
+        d.legM = radiator;
+        d.dimensions = {{"Each of the four radials", lambda / 4.0 * vf}};
+        // About 170 ohm of capacitive reactance at the base of a thin 5/8 wave, taken out by the series coil.
+        std::snprintf(note, sizeof(note), "A little more gain towards the horizon than a quarter-wave. It needs a coil in series at the base, about %.2f uH to start with: wind a turn or so extra and stretch or trim it for the lowest SWR. Coax braid to the radials.", 170.0 / (2.0 * std::numbers::pi * f));
+        break;
+    }
+    case AntennaType::SlimJim: {
+        const double overall = lambda * 0.72 * vf * thick, stub = lambda * 0.24 * vf * thick;
+        d.totalWireM = 2.0 * overall + 2.0 * lambda * 0.025;
+        d.drivenWireM = overall;
+        d.legM = overall;
+        d.dimensions = {{"Overall height of the folded loop", overall}, {"Bottom joint up to the gap (stub)", stub},
+                        {"Gap in one side, above the stub", lambda * 0.012}, {"Width, centre to centre", lambda * 0.025},
+                        {"Coax tap above the bottom joint", lambda * 0.024}};
+        std::snprintf(note, sizeof(note), "A tall narrow loop, joined at top and bottom, with a gap in one side. Coax centre to the unbroken side and braid to the side with the gap, then slide the tap for the lowest SWR. Made from 300 ohm ribbon, set the wire factor to the ribbon's velocity factor. A few turns of coax below the tap make a choke.");
+        break;
+    }
     }
     d.notes = note;
+    if (f > kVhfFromMhz) d.notes += " At VHF/UHF use stiff wire or tube and cut accurately (a few millimetres matter), keep the coax run short or low-loss, and set the diameter box to what you really use.";
     if (d.drivenWireM <= 0.0) d.drivenWireM = d.totalWireM;
     const double ratio = in.transformerRatio > 0.0 ? in.transformerRatio : DefaultRatio(in.type);
     d.transformerRatio = ratio;
@@ -349,6 +426,7 @@ std::string TrimAdvice(const DesignInput& in, double measuredMhz) {
     const double ratio = in.frequencyMhz / measuredMhz;   // wire length scales inversely with the resonant frequency
     const double errorPercent = (ratio - 1.0) * 100.0;
     char text[512];
+    const bool small = in.frequencyMhz > kVhfFromMhz;   // VHF/UHF: give millimetres
     if (std::abs(errorPercent) < 0.3) {
         std::snprintf(text, sizeof(text), "It resonates at %.3f MHz, within 0.3%% of the %.3f MHz design: the wire length is right.", measuredMhz, in.frequencyMhz);
         return text;
@@ -361,10 +439,23 @@ std::string TrimAdvice(const DesignInput& in, double measuredMhz) {
                       measuredMhz, in.frequencyMhz, std::abs(errorPercent), remove ? "big" : "small", std::abs(errorPercent), remove ? "shorter" : "longer");
         return text;
     }
-    const int ends = (in.type == AntennaType::QuarterWaveVertical || in.type == AntennaType::EndFedHalfWave) ? 1 : 2;
-    std::snprintf(text, sizeof(text), "It resonates at %.3f MHz against the %.3f MHz design: the wire is about %.1f%% %s. %s about %.2f m in total (%.2f m from %s).",
-                  measuredMhz, in.frequencyMhz, std::abs(errorPercent), remove ? "long" : "short", remove ? "Remove" : "Add", std::abs(neededChangeM),
-                  std::abs(neededChangeM) / ends, ends == 2 ? "each end" : "the free end");
+    if (in.type == AntennaType::SlimJim) {
+        std::snprintf(text, sizeof(text), "It resonates at %.3f MHz against the %.3f MHz design: it is about %.1f%% %s. Make the whole loop and the stub each %.1f%% %s, then slide the coax tap again for the lowest SWR.",
+                      measuredMhz, in.frequencyMhz, std::abs(errorPercent), remove ? "long" : "short", std::abs(errorPercent), remove ? "shorter" : "longer");
+        return text;
+    }
+    if (in.type == AntennaType::JPole) {   // two elements of different lengths: a length "from each end" would be wrong
+        std::snprintf(text, sizeof(text), "It resonates at %.3f MHz against the %.3f MHz design: it is about %.1f%% %s. Make the long element and the stub each %.1f%% %s, then slide the coax tap again for the lowest SWR.",
+                      measuredMhz, in.frequencyMhz, std::abs(errorPercent), remove ? "long" : "short", std::abs(errorPercent), remove ? "shorter" : "longer");
+        return text;
+    }
+    const bool oneEnd = in.type == AntennaType::QuarterWaveVertical || in.type == AntennaType::EndFedHalfWave ||
+                        in.type == AntennaType::GroundPlane || in.type == AntennaType::FiveEighthWave;
+    const int ends = oneEnd ? 1 : 2;
+    const double scale = small ? 1000.0 : 1.0;
+    std::snprintf(text, sizeof(text), "It resonates at %.3f MHz against the %.3f MHz design: the wire is about %.1f%% %s. %s about %.*f %s in total (%.*f %s from %s).",
+                  measuredMhz, in.frequencyMhz, std::abs(errorPercent), remove ? "long" : "short", remove ? "Remove" : "Add", small ? 0 : 2, std::abs(neededChangeM) * scale,
+                  small ? "mm" : "m", small ? 0 : 2, std::abs(neededChangeM) / ends * scale, small ? "mm" : "m", ends == 2 ? "each end" : "the free end");
     return text;
 }
 
@@ -382,12 +473,19 @@ const std::vector<BandRange>& AmateurBands() {
     return bands;
 }
 
+const std::vector<BandRange>& VhfUhfBands() {
+    static const std::vector<BandRange> bands = {{"4 m", 70.000, 70.500}, {"2 m", 144.000, 146.000}, {"70 cm", 430.000, 440.000}};
+    return bands;
+}
+
 std::vector<OtherBand> OtherBands(const DesignInput& in) {
     const double f0 = std::max(0.1, in.frequencyMhz);
-    const bool dipole = in.type == AntennaType::Dipole || in.type == AntennaType::InvertedV;
+    const bool dipole = in.type == AntennaType::Dipole || in.type == AntennaType::InvertedV || in.type == AntennaType::VerticalDipole;
+    const bool stubFed = in.type == AntennaType::JPole || in.type == AntennaType::SlimJim;
+    const bool fiveEighth = in.type == AntennaType::FiveEighthWave;
     const bool endFed = in.type == AntennaType::EndFedHalfWave;
     const bool offCentre = in.type == AntennaType::OffCentreFed;
-    const bool vertical = in.type == AntennaType::QuarterWaveVertical;
+    const bool vertical = in.type == AntennaType::QuarterWaveVertical || in.type == AntennaType::GroundPlane;
     const bool loop = in.type == AntennaType::FullWaveLoop || in.type == AntennaType::DeltaLoop;
     // Where the built wire resonates again. A wire with open ends goes a little higher than the plain multiple (end effect once, not
     // once per half wave); a closed loop does not.
@@ -395,14 +493,22 @@ std::vector<OtherBand> OtherBands(const DesignInput& in) {
     if (dipole || vertical) multiples = {3, 5};
     else if (endFed || loop) multiples = {2, 3, 4, 5, 6, 7};
     else if (offCentre) multiples = {2, 4};
+    else if (stubFed) multiples = {3};
+
+    // A VHF/UHF design is compared with 10 m upwards; an HF one with the HF bands and 6 m, as before.
+    std::vector<BandRange> bands = AmateurBands();
+    if (f0 > kVhfFromMhz) {
+        std::erase_if(bands, [](const BandRange& b) { return b.startMhz < 28.0; });
+        bands.insert(bands.end(), VhfUhfBands().begin(), VhfUhfBands().end());
+    }
 
     std::vector<OtherBand> out;
-    for (const BandRange& band : AmateurBands()) {
+    for (const BandRange& band : bands) {
         if (f0 >= band.startMhz && f0 <= band.stopMhz) continue;
         OtherBand row{band.name, BandUse::Addition, {}};
         char text[400];
         for (const int n : multiples) {
-            const double at = loop ? f0 * n : f0 * (n - 0.05) / 0.95;
+            const double at = loop || stubFed ? f0 * n : f0 * (n - 0.05) / 0.95;
             const double off = at < band.startMhz ? (band.startMhz - at) / band.startMhz : at > band.stopMhz ? (at - band.stopMhz) / band.stopMhz : 0.0;
             if (off > 0.05) continue;
             row.use = off == 0.0 ? BandUse::Works : BandUse::Close;
@@ -410,6 +516,7 @@ std::vector<OtherBand> OtherBands(const DesignInput& in) {
                           row.use == BandUse::Close ? " That is just outside the band: use a tuner, or trim and check with the analyzer." : "",
                           loop ? " Feed it through a 4:1 balun and expect to need a tuner." : "");
             row.how = text;
+            if (stubFed) row.how += " Its signal goes upwards there, so expect less range.";
             break;
         }
         if (row.how.empty()) {
@@ -426,6 +533,8 @@ std::vector<OtherBand> OtherBands(const DesignInput& in) {
                 std::snprintf(text, sizeof(text), "Fan a dipole on the same balun, legs %.2f m each, and use a tuner; the off-centre feed does not suit this band by itself.", d.legM);
             } else if (vertical) {
                 std::snprintf(text, sizeof(text), "Add a second radiator, %.2f m, from the same feed point, with its own radials about the same length.", d.legM);
+            } else if (stubFed || fiveEighth) {
+                std::snprintf(text, sizeof(text), "This antenna is cut for one band: build a second one for this band (%.2f m tall).", d.drivenWireM > 0.0 ? d.drivenWireM : d.totalWireM);
             } else if (loop) {
                 std::snprintf(text, sizeof(text), "A tuner with ladder line, or a second loop of %.2f m perimeter on the same supports.", d.totalWireM);
             } else {

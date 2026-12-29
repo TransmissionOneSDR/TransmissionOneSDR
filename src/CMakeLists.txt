@@ -166,6 +166,11 @@ add_library(hl2_ft8 STATIC
     hl2/ft8/ft4_rx.cpp
     hl2/ft8/ft8_multi.cpp
 )
+# GCC and Clang guard every complex multiply and library call for cases this decoder never meets, which made it nearly three
+# times slower on Linux than on Windows: on a busy FT8 band a slot took longer to decode than it lasts (measured 2026-12-29).
+if(NOT MSVC)
+    target_compile_options(hl2_ft8 PRIVATE -fno-math-errno -fcx-limited-range -fno-signed-zeros -fno-trapping-math)
+endif()
 target_include_directories(hl2_ft8 PUBLIC "${CMAKE_SOURCE_DIR}/include")
 
 # WSPR (2026-10-02) - a genuinely separate protocol from FT8/FT4 (Joe
@@ -368,7 +373,13 @@ add_library(hl2_hardware STATIC
     # Antenna rotator (2026-09-28) - Yaesu GS-232B over a plain serial
     # port, see rotator_controller.hpp's own remarks.
     hl2/hardware/rotator_line_parser.cpp
+    hl2/hardware/rotator_protocol.cpp
     hl2/hardware/rotator_controller.cpp
+    # KiwiSDR receivers over the network (receive only)
+    hl2/rigs/rig_protocol.cpp
+    hl2/kiwi/kiwi_protocol.cpp
+    hl2/kiwi/kiwi_client.cpp
+    ${CMAKE_SOURCE_DIR}/include/hl2/kiwi/kiwi_client.hpp
     # ATR-1000 automatic antenna tuner (2026-08-31) - see
     # atr1000_controller.hpp's own remarks for the real vendor
     # (ATR_Control.exe) WebSocket JSON API this talks to. Same
@@ -526,7 +537,66 @@ target_include_directories(hl2_stream PUBLIC "${CMAKE_SOURCE_DIR}/include")
 add_library(hl2_rx888 STATIC
     hl2/rx888/ddc.cpp
     hl2/rx888/fx3_image.cpp
+    hl2/rx888/receiver.cpp
     hl2/rx888/usb_device.cpp
 )
 target_include_directories(hl2_rx888 PUBLIC "${CMAKE_SOURCE_DIR}/include")
 target_link_libraries(hl2_rx888 PUBLIC winusb setupapi)
+
+# RTL-SDR dongles (2026-12-22): rtlsdr.dll is loaded at run time, so nothing extra is linked.
+add_library(hl2_rtlsdr STATIC hl2/rtlsdr/receiver.cpp)
+target_include_directories(hl2_rtlsdr PUBLIC "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(hl2_rtlsdr PUBLIC hl2_rx888)
+
+# The side that starts and talks to the receiver helper programs (sdrplay_helper/, usb_helpers/).
+add_library(hl2_helper STATIC hl2/helper/client.cpp hl2/helper/receivers.cpp)
+target_include_directories(hl2_helper PUBLIC "${CMAKE_SOURCE_DIR}/include")
+target_include_directories(hl2_helper PRIVATE "${CMAKE_SOURCE_DIR}/sdrplay_helper")   # protocol.hpp only
+
+# SDRplay RSP receivers: the side that starts and talks to the separate helper program (sdrplay_helper/). No SDRplay code here.
+add_library(hl2_sdrplay STATIC hl2/sdrplay/receiver.cpp)
+target_include_directories(hl2_sdrplay PUBLIC "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(hl2_sdrplay PUBLIC hl2_helper)
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/dab-cmdline/dab-api.h" AND EXISTS "${CMAKE_SOURCE_DIR}/build/vcpkg_dab/x64-windows/lib/faad.lib")
+    include(hl2/dab/dab_cmdline.cmake)
+endif()
+
+# DAB radio; without the decoder library above it builds as "not available".
+add_library(hl2_dab STATIC hl2/dab/dab_receiver.cpp)
+target_include_directories(hl2_dab PUBLIC "${CMAKE_SOURCE_DIR}/include")
+if(TARGET dab_cmdline)
+    target_link_libraries(hl2_dab PRIVATE dab_cmdline)
+    target_compile_definitions(hl2_dab PRIVATE HL2_HAVE_DAB)
+endif()
+
+# DMR / D-STAR voice receive (2026-12-22).
+if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/dsd/include/dsd.h" AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/mbelib/mbelib.h")
+    include(hl2/dv/dv.cmake)
+endif()
+add_library(hl2_adsb STATIC hl2/adsb/decoder.cpp)
+target_include_directories(hl2_adsb PUBLIC "${CMAKE_SOURCE_DIR}/include")
+add_library(hl2_ais STATIC hl2/ais/decoder.cpp)
+target_include_directories(hl2_ais PUBLIC "${CMAKE_SOURCE_DIR}/include")
+# 433 MHz sensors.
+if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/rtl_433/include/r_device.h")
+    include(hl2/sensors/sensors.cmake)
+endif()
+add_library(hl2_sensors STATIC hl2/sensors/decoder.cpp)
+target_include_directories(hl2_sensors PUBLIC "${CMAKE_SOURCE_DIR}/include")
+if(TARGET sensors_core)
+    target_link_libraries(hl2_sensors PRIVATE sensors_core)
+    target_compile_definitions(hl2_sensors PRIVATE HL2_HAVE_SENSORS)
+endif()
+# VDL Mode 2 (ported from dumpvdl2), with its Reed-Solomon decoder.
+add_library(hl2_vdl2 STATIC hl2/vdl2/decoder.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/dumpvdl2/src/libfec/init_rs_char.c
+    ${CMAKE_SOURCE_DIR}/third_party/dumpvdl2/src/libfec/decode_rs_char.c)
+target_include_directories(hl2_vdl2 PUBLIC "${CMAKE_SOURCE_DIR}/include")
+target_link_libraries(hl2_vdl2 PUBLIC hl2_rx888)
+add_library(hl2_dv STATIC hl2/dv/voice_decoder.cpp)
+target_include_directories(hl2_dv PUBLIC "${CMAKE_SOURCE_DIR}/include")
+if(TARGET dv_core)
+    target_link_libraries(hl2_dv PRIVATE dv_core)
+    target_compile_definitions(hl2_dv PRIVATE HL2_HAVE_DV)
+endif()

@@ -14,7 +14,6 @@ namespace hl2::gui {
 
 class MainWindow;
 class EqCurveWidget;
-class ScrollFit;
 
 // RX EQ Wizard (2026-09-27, user: modeled on home-cinema AV receiver "room
 // correction" wizards - Audyssey/YPAO/Dirac Live - "my home cinema
@@ -59,7 +58,6 @@ private:
     void BuildUi();
     void OnResetClicked();
     QPushButton* _resetButton = nullptr;
-    ScrollFit* _scrollFit = nullptr;   // scrolls the content and keeps the window height fitted to it
     void OnStartClicked();
     void OnApplyClicked();
 

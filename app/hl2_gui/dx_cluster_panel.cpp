@@ -1,4 +1,5 @@
 #include "dx_cluster_panel.hpp"
+#include "rotator_pointing.hpp"
 #include "hl2/dxcluster/log_servers.hpp"
 #include "hl2/logbook/dxcc_lookup.hpp"
 
@@ -289,6 +290,14 @@ void DxClusterPanel::BuildUi() {
     _spotTable->horizontalHeader()->setStretchLastSection(true);
     _spotTable->setColumnWidth(2, 170);   // Call: a wider gap before the frequency (user, 2026-10-30)
     connect(_spotTable, &QTableWidget::cellDoubleClicked, this, &DxClusterPanel::OnTableDoubleClicked);
+    AttachPointAntennaMenu(_spotTable, [this](int row) {
+        PointSpec spec;
+        if (row >= 0 && row < static_cast<int>(_displayedSpots.size())) {
+            spec.call = QString::fromStdString(_displayedSpots[static_cast<size_t>(row)].dx);
+            spec.band = QString::fromStdString(_displayedSpots[static_cast<size_t>(row)].band);
+        }
+        return spec;
+    });
     root->addWidget(_spotTable, 1);
 
     _spotCountLabel = new QLabel(this);

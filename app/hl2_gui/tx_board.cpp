@@ -7,6 +7,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
 #include <QMenu>
 #include <QPainter>
 #include <QSettings>
@@ -179,6 +180,9 @@ void AddTxMeterLookMenu(QMenu& menu, std::function<void()> changed) {
         QObject::connect(action, &QAction::triggered, looks, [i, changed] {
             if (i == static_cast<int>(SavedTxMeterLook())) return;
             QSettings().setValue("txMeters/look", i);
+            for (QWidget* widget : QApplication::allWidgets()) {   // every HUD that shows the board, not only the TX meters' own
+                if (auto* board = dynamic_cast<TxBoard*>(widget)) board->LookChanged();
+            }
             if (changed) changed();
             if (Handler()) Handler()();
         });
@@ -230,6 +234,18 @@ void TxBoard::resizeEvent(QResizeEvent* event) {
 void TxBoard::FitHeight() {
     setFixedHeight(width() * DesignHeight(SavedTxMeterLook()) / kDesignWidth);
     updateGeometry();
+}
+
+void TxBoard::SetHudHeight(int full) {
+    _hudHeight = full;
+    setFixedHeight(full * DesignHeight(SavedTxMeterLook()) / kDesignHeight);
+    updateGeometry();
+}
+
+void TxBoard::LookChanged() {
+    if (_hudHeight <= 0) return;   // in a window: the window fits the board itself
+    SetHudHeight(_hudHeight);
+    if (_refit) _refit();
 }
 
 void TxBoard::paintEvent(QPaintEvent*) {

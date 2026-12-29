@@ -92,6 +92,7 @@ void RotatorDialWidget::ReloadHome() {
     QString locator = settings.value("stats/homeLocator").toString().trimmed();
     if (locator.isEmpty()) locator = settings.value("wspr/myGrid").toString().trimmed();
     _home = MaidenheadToLatLon(locator);
+    _beamDeg = std::clamp(settings.value("rotator/beamDeg", 60).toInt(), 0, 180);
     update();
 }
 
@@ -126,8 +127,8 @@ void RotatorDialWidget::RebuildMap(int diameter) {
             u -= std::floor(u);
             const double v = std::clamp((kPi / 2.0 - lat) / kPi, 0.0, 0.999999);
             const QRgb pixel = world.pixel(static_cast<int>(u * world.width()) % world.width(), static_cast<int>(v * world.height()));
-            // Dimmed, so the ticks, rings and needle stand out.
-            line[x] = qRgb(qRed(pixel) * 6 / 10, qGreen(pixel) * 6 / 10, qBlue(pixel) * 6 / 10);
+            // Dimmed a little, so the ticks, rings and needle stand out.
+            line[x] = qRgb(qRed(pixel) * 8 / 10, qGreen(pixel) * 8 / 10, qBlue(pixel) * 8 / 10);
         }
     }
     _mapCache = image;
@@ -447,6 +448,19 @@ void RotatorDialWidget::paintEvent(QPaintEvent*) {
             for (int km = 5000; km < 20015; km += 5000) painter.drawEllipse(center, radius * km / 20015.0, radius * km / 20015.0);
             painter.restore();
         }
+    }
+
+    // The beam: what the antenna covers around its heading. Outline only on a HUD (no fills there).
+    if (_azimuthKnown && _beamDeg > 0) {
+        const QRectF circle(center.x() - radius, center.y() - radius, radius * 2.0, radius * 2.0);
+        QColor edge = AccentColorFor(this);
+        edge.setAlpha(170);
+        QColor fill = edge;
+        fill.setAlpha(55);
+        painter.setPen(QPen(edge, 1.2));
+        painter.setBrush(_hudMode ? QBrush(Qt::NoBrush) : QBrush(fill));
+        painter.drawPie(circle, static_cast<int>((90.0 - (_azimuthDeg + _beamDeg / 2.0)) * 16.0), _beamDeg * 16);
+        painter.setBrush(Qt::NoBrush);
     }
 
     // Tick marks every 30°, longer at the 4 cardinals - drawn via

@@ -148,6 +148,7 @@ private:
     Waterfall3DQuality _quality = Waterfall3DQuality::Medium;
     int _meshRows = 96;
     bool _glInitialized = false;
+    bool _textureStale = false;   // rows kept in _history while hidden, not yet in the texture
 
     int _historyDepthRows = 150; // how many texture rows the mesh's far edge spans - see SetHistoryDepthRows's own remarks
     Waterfall3DMeshStyle _meshStyle = Waterfall3DMeshStyle::Holographic;

@@ -1,4 +1,5 @@
 #include "digital_decodes_window.hpp"
+#include "rotator_pointing.hpp"
 #include "window_options_menu.hpp"
 #include "table_data.hpp"
 #include "decode_board.hpp"
@@ -152,6 +153,10 @@ void DigitalDecodesWindow::BuildUi() {
         _sortOrder = (column == _sortColumn && _sortOrder == Qt::AscendingOrder) ? Qt::DescendingOrder : Qt::AscendingOrder;
         _sortColumn = column;
         _table->sortByColumn(_sortColumn, _sortOrder);
+    });
+    AttachPointAntennaMenu(_table, [this](int row) {
+        const QTableWidgetItem* message = _table->item(row, kColMessage);
+        return message ? DecodeSender(message->text()) : PointSpec{};
     });
     layout->addWidget(_table);
     _board = new DecodeBoard(central);

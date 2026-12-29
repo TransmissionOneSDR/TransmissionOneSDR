@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<!-- The Rotator window's street map (2026-12-28): Leaflet with OpenStreetMap names. The program calls setHome/setHeading; a click
+     is handed back through the page title ("aim:lat,lon,number"), so no script bridge is needed. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Rotator map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  html, body, #map { margin: 0; padding: 0; height: 100%; background: #0a1520; font-family: Segoe UI, sans-serif; }
+  .leaflet-tile-pane { filter: brightness(0.85) saturate(0.9); }
+  .leaflet-container { cursor: crosshair; }
+  #offline { display: none; color: #d8dde3; padding: 16px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="offline">The street map needs an internet connection. The Compass tab works without one.</div>
+<div id="map"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+let map = null, home = null, layer = null, clicks = 0;
+let state = { az: -1, target: -1, beam: 0, colour: '#3ad7d0' };
+const RAD = Math.PI / 180, EARTH_KM = 6371;
+
+// The place reached from (lat, lon) going `km` on a starting bearing (great circle).
+function destination(lat, lon, bearing, km) {
+  const d = km / EARTH_KM, b = bearing * RAD, p1 = lat * RAD, l1 = lon * RAD;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [p2 / RAD, l2 / RAD];
+}
+
+// Points along a bearing, with the longitude kept continuous so a line crossing the date line does not jump back across the map.
+function path(bearing, km) {
+  const points = [];
+  let previous = home[1];
+  for (let s = 0; s <= km; s += 250) {
+    const p = destination(home[0], home[1], bearing, s);
+    while (p[1] - previous > 180) p[1] -= 360;
+    while (p[1] - previous < -180) p[1] += 360;
+    previous = p[1];
+    points.push(p);
+  }
+  return points;
+}
+
+function draw() {
+  if (!map || !home) return;
+  layer.clearLayers();
+  L.circleMarker(home, { radius: 6, color: '#fff', weight: 2, fillColor: state.colour, fillOpacity: 1, interactive: false }).addTo(layer);
+  if (state.az >= 0 && state.beam > 0) {
+    const left = path(state.az - state.beam / 2, 9000), right = path(state.az + state.beam / 2, 9000), end = [];
+    for (let a = state.az - state.beam / 2; a <= state.az + state.beam / 2; a += 2) {
+      const p = destination(home[0], home[1], a, 9000);
+      const near = left[left.length - 1][1];
+      while (p[1] - near > 180) p[1] -= 360;
+      while (p[1] - near < -180) p[1] += 360;
+      end.push(p);
+    }
+    L.polygon(left.concat(end, right.reverse()), { color: state.colour, weight: 1, opacity: 0.6, fillOpacity: 0.14, interactive: false }).addTo(layer);
+  }
+  if (state.target >= 0 && state.target !== state.az)
+    L.polyline(path(state.target, 19000), { color: '#ffd870', weight: 2, dashArray: '6 6', interactive: false }).addTo(layer);
+  if (state.az >= 0)
+    L.polyline(path(state.az, 19000), { color: state.colour, weight: 3, interactive: false }).addTo(layer);
+}
+
+function setHome(lat, lon) {
+  if (!map) return;
+  const first = !home;
+  home = [lat, lon];
+  if (first) map.setView(home, 3);
+  draw();
+}
+
+function setHeading(az, target, beam, colour) {
+  state = { az: az, target: target, beam: beam, colour: colour };
+  draw();
+}
+
+// Shades where it is night now (the greyline is its edge). The sun's position is the usual low-precision formula, good to well
+// under a degree, which is far finer than the map shows.
+function drawNight(group) {
+  group.clearLayers();
+  const days = Date.now() / 86400000 + 2440587.5 - 2451545.0;
+  const g = (357.529 + 0.98560028 * days) * RAD;
+  const lambda = (280.459 + 0.98564736 * days + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * RAD;
+  const tilt = (23.439 - 0.00000036 * days) * RAD;
+  let dec = Math.asin(Math.sin(tilt) * Math.sin(lambda));
+  if (Math.abs(dec) < 0.001) dec = 0.001;   // at the equinox the edge runs pole to pole
+  const ra = Math.atan2(Math.cos(tilt) * Math.sin(lambda), Math.cos(lambda)) / RAD;
+  const gmst = (280.46061837 + 360.98564736629 * days) % 360;
+  const edge = [];
+  for (let lon = -540; lon <= 540; lon += 3) {
+    const hour = (gmst + lon - ra) * RAD;
+    edge.push([Math.atan(-Math.cos(hour) / Math.tan(dec)) / RAD, lon]);
+  }
+  const darkPole = dec > 0 ? -90 : 90;
+  edge.push([darkPole, 540], [darkPole, -540]);
+  L.polygon(edge, { color: '#000', weight: 1, opacity: 0.35, fillColor: '#000', fillOpacity: 0.2, interactive: false }).addTo(group);
+}
+
+if (window.L) {
+  map = L.map('map', { worldCopyJump: true }).setView([20, 0], 2);
+  map.attributionControl.setPrefix(false);
+  const streets = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+              { maxZoom: 18, subdomains: 'abc', attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+              { maxZoom: 18, attribution: 'Imagery &copy; Esri' });
+  const night = L.layerGroup().addTo(map);
+  drawNight(night);
+  setInterval(() => drawNight(night), 60000);
+  L.control.layers({ 'Streets': streets, 'Satellite': satellite }, { 'Day and night': night }, { position: 'topright' }).addTo(map);
+  layer = L.layerGroup().addTo(map);
+  map.on('click', e => {
+    const p = e.latlng.wrap();
+    document.title = 'aim:' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5) + ',' + (++clicks);
+  });
+  new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById('map'));
+} else {
+  document.getElementById('offline').style.display = 'block';
+}
+</script>
+</body>
+</html>

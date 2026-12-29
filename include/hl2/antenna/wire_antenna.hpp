@@ -23,6 +23,13 @@ enum class AntennaType {
     Moxon,           // wire Moxon rectangle (bent driven element and reflector, no director)
     Quad2,           // two-element square quad (driven loop + reflector loop)
     DeltaBeam2,      // two-element delta loop beam (driven delta + reflector delta)
+    // Added 2026-12-22 (VHF/UHF).
+    JPole,           // half-wave radiator on a quarter-wave matching stub, no radials
+    // Added 2026-12-23 (VHF/UHF).
+    VerticalDipole,  // half-wave dipole stood on end, centre fed
+    GroundPlane,     // quarter-wave radiator with four radials sloping down
+    FiveEighthWave,  // 5/8-wave vertical with a base coil and radials
+    SlimJim,         // folded J-pole, often made from 300 ohm ribbon
 };
 
 /// True for the directional antennas (more than one element).
@@ -115,6 +122,12 @@ struct BandRange {
     double startMhz;
     double stopMhz;
 };
+
+/// Above this the design is VHF/UHF: element thickness shortens the lengths further, and the other bands listed change.
+inline constexpr double kVhfFromMhz = 60.0;
+
+/// The bands a design can be made for above the analyzer's (4 m, 2 m, 70 cm; the UK/European allocation).
+[[nodiscard]] const std::vector<BandRange>& VhfUhfBands();
 
 /// The amateur bands the analyzer can sweep in one click (160 m to 6 m; the usual allocation, not every region's exact edges).
 [[nodiscard]] const std::vector<BandRange>& AmateurBands();

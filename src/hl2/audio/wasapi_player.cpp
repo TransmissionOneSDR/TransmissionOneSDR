@@ -482,6 +482,11 @@ void WasapiPlayer::SetClockMatching(bool on) {
     _matcher = on && _sourceChannels == 1 && _deviceSampleRate > 0 ? std::make_unique<ClockMatcher>(_deviceSampleRate, 0.08) : nullptr;
 }
 
+void WasapiPlayer::SetCushion(double seconds) {
+    std::lock_guard lock(_bufferMutex);
+    _matcher = seconds > 0.0 && _deviceSampleRate > 0 ? std::make_unique<ClockMatcher>(_deviceSampleRate, seconds) : nullptr;
+}
+
 size_t WasapiPlayer::PullResampledInto(float* dest, size_t framesNeeded, int channels) {
     std::lock_guard lock(_bufferMutex);
 

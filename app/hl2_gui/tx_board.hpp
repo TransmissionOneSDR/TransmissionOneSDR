@@ -36,13 +36,19 @@ public:
     explicit TxBoard(QWidget* parent = nullptr);
     /// Some layouts end higher up than the tallest one: each is only as tall as what it draws.
     [[nodiscard]] static int DesignHeight(TxMeterLook look) {
-        if (look == TxMeterLook::Grouped) return 324;
+        if (look == TxMeterLook::Grouped || look == TxMeterLook::Classic) return 324;   // a board draws Grouped for Classic
         if (look == TxMeterLook::Big) return 348;
         return look == TxMeterLook::Dials ? 336 : kDesignHeight;
     }
     QSize sizeHint() const override { return {kDesignWidth, DesignHeight(SavedTxMeterLook())}; }
     /// Sets the height from the width and the layout, for a board that follows its width.
     void FitHeight();
+    /// On a HUD: `full` is the height of the tallest layout, so that each layout keeps the same size of lettering.
+    void SetHudHeight(int full);
+    /// Told after the board has changed its own height on a HUD, so that the HUD can fit itself to it.
+    void SetRefitHandler(std::function<void()> refit) { _refit = std::move(refit); }
+    /// Another layout was picked: a board on a HUD takes that layout's height.
+    void LookChanged();
     /// In a window the board's height follows its width; a HUD sets the height itself.
     void SetFollowWidth(bool on) { _followWidth = on; }
 
@@ -52,6 +58,8 @@ protected:
 
 private:
     bool _followWidth = false;
+    int _hudHeight = 0;   // 0 = not on a HUD
+    std::function<void()> _refit;
 };
 
 } // namespace hl2::gui

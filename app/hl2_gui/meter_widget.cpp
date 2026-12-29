@@ -1,4 +1,5 @@
 #include "meter_widget.hpp"
+#include "receiver_panel.hpp"   // FormatSMeterReading, declared there
 #include "custom_gradient.hpp"
 #include "theme.hpp"
 
@@ -787,6 +788,52 @@ void MeterWidget::PaintDotRowStyle(QPainter& p, int w, int gaugeTop, int /*gauge
     }
 
     PaintScaleTicks(p, w, gaugeTop + trackHeight + 4);
+}
+
+QString FormatSMeterReading(double dbm, bool aboveS9Frequency) {
+    int s = 9;
+    int over9 = 0;
+    if (aboveS9Frequency) {
+        if (dbm <= -144.0) { s = 0; over9 = 0; }
+        else if (dbm <= -138.0) { s = 1; over9 = 0; }
+        else if (dbm <= -132.0) { s = 2; over9 = 0; }
+        else if (dbm <= -126.0) { s = 3; over9 = 0; }
+        else if (dbm <= -120.0) { s = 4; over9 = 0; }
+        else if (dbm <= -114.0) { s = 5; over9 = 0; }
+        else if (dbm <= -108.0) { s = 6; over9 = 0; }
+        else if (dbm <= -102.0) { s = 7; over9 = 0; }
+        else if (dbm <= -96.0) { s = 8; over9 = 0; }
+        else if (dbm <= -90.0) { s = 9; over9 = 0; }
+        else if (dbm <= -86.0) { s = 9; over9 = 5; }
+        else if (dbm <= -80.0) { s = 9; over9 = 10; }
+        else if (dbm <= -76.0) { s = 9; over9 = 15; }
+        else if (dbm <= -66.0) { s = 9; over9 = 20; }
+        else if (dbm <= -56.0) { s = 9; over9 = 30; }
+        else if (dbm <= -46.0) { s = 9; over9 = 40; }
+        else if (dbm <= -36.0) { s = 9; over9 = 50; }
+        else { s = 9; over9 = 60; }
+    } else {
+        if (dbm <= -124.0) { s = 0; over9 = 0; }
+        else if (dbm <= -118.0) { s = 1; over9 = 0; }
+        else if (dbm <= -112.0) { s = 2; over9 = 0; }
+        else if (dbm <= -106.0) { s = 3; over9 = 0; }
+        else if (dbm <= -100.0) { s = 4; over9 = 0; }
+        else if (dbm <= -94.0) { s = 5; over9 = 0; }
+        else if (dbm <= -88.0) { s = 6; over9 = 0; }
+        else if (dbm <= -82.0) { s = 7; over9 = 0; }
+        else if (dbm <= -76.0) { s = 8; over9 = 0; }
+        else if (dbm <= -70.0) { s = 9; over9 = 0; }
+        else if (dbm <= -66.0) { s = 9; over9 = 5; }
+        else if (dbm <= -60.0) { s = 9; over9 = 10; }
+        else if (dbm <= -56.0) { s = 9; over9 = 15; }
+        else if (dbm <= -46.0) { s = 9; over9 = 20; }
+        else if (dbm <= -36.0) { s = 9; over9 = 30; }
+        else if (dbm <= -26.0) { s = 9; over9 = 40; }
+        else if (dbm <= -16.0) { s = 9; over9 = 50; }
+        else { s = 9; over9 = 60; }
+    }
+    if (over9 > 0) return QString("S%1+%2").arg(s).arg(over9);
+    return QString("S%1").arg(s);
 }
 
 } // namespace hl2::gui

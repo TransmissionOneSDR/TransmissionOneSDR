@@ -70,39 +70,40 @@ inline void EnableAutoHeight(QMainWindow* window, const QString& settingsKeyPref
     KeepOnAScreen(window); // 2026-11-22: stays on the screen it was on, see window_placement.hpp, see window_placement.hpp's own remarks
 }
 
-// Scrolling variant (2026-10-09, user: "needs a larger panel ... you cant see all of the EQ graphic and apply and close"): puts `content` in a
-// scroll area as the window's central widget, and keeps the window height fitted to the content (growing or shrinking as groups are shown
-// or hidden) up to 90% of the screen; anything taller scrolls. Width is whatever the window has (a horizontal bar appears only if needed).
+// Scrolling variant: puts `content` in a scroll area as the window's central widget. The window opens short (the rest scrolls) and keeps
+// whatever height the operator drags it to, saved under `<key>/height` (2026-12-22, user: the long windows did not fit the screen; they
+// used to stretch to their contents, up to 90% of the screen, which also undid any resizing). It never stays taller than the screen.
 class ScrollFit : public QObject {
 public:
-    ScrollFit(QMainWindow* window, QWidget* content) : QObject(window), _window(window) {
-        _scroll = new QScrollArea(window);
-        _scroll->setWidgetResizable(true);
-        _scroll->setFrameShape(QFrame::NoFrame);
-        _scroll->setWidget(content);
-        window->setCentralWidget(_scroll);
-        _timer = new QTimer(this);
-        _timer->setSingleShot(true);
-        _timer->setInterval(0);
-        connect(_timer, &QTimer::timeout, this, [this] { Fit(); });
-        content->installEventFilter(this);
-    }
-    void Fit() {
-        const QScreen* screen = QGuiApplication::primaryScreen();
-        const int cap = screen ? static_cast<int>(screen->availableGeometry().height() * 0.9) : 900;
-        const int wanted = _scroll->widget()->sizeHint().height() + 8;
-        _window->resize(_window->width(), std::clamp(wanted, 300, cap));
-        KeepOnAScreen(_window);
+    ScrollFit(QMainWindow* window, QWidget* content, const QString& key) : QObject(window), _window(window), _key(key + "/height") {
+        auto* scroll = new QScrollArea(window);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidget(content);
+        window->setCentralWidget(scroll);
+        window->resize(window->width(), std::max(300, QSettings().value(_key, 700).toInt()));
+        window->installEventFilter(this);
     }
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
-        if (event->type() == QEvent::LayoutRequest && _window->isVisible()) _timer->start();
+        if (event->type() == QEvent::Show) KeepHeightOnScreen();
+        else if (event->type() == QEvent::Resize && _window->isVisible() && !_window->isMaximized()) QSettings().setValue(_key, _window->height());
         return QObject::eventFilter(watched, event);
     }
 private:
+    void KeepHeightOnScreen() {
+        const QScreen* screen = _window->screen() ? _window->screen() : QGuiApplication::primaryScreen();
+        if (!screen) return;
+        const QRect usable = screen->availableGeometry();
+        const int frameExtra = std::max(0, _window->frameGeometry().height() - _window->height());
+        const int cap = std::max(300, std::min(static_cast<int>(usable.height() * 0.9), usable.height() - frameExtra));
+        if (_window->height() > cap) _window->resize(_window->width(), cap);
+        KeepOnAScreen(_window);
+        const int overhang = _window->pos().y() + _window->height() + frameExtra - (usable.y() + usable.height());
+        if (overhang > 0) _window->move(_window->pos().x(), std::max(usable.y(), _window->pos().y() - overhang));
+    }
     QMainWindow* _window;
-    QScrollArea* _scroll = nullptr;
-    QTimer* _timer = nullptr;
+    QString _key;
 };
 
 inline void SaveAutoHeightGeometry(QMainWindow* window, const QString& settingsKeyPrefix) {

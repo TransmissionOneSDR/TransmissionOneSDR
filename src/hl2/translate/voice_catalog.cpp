@@ -19,11 +19,11 @@ const TtsModelInfo kModels[] = {
     {"kokoro", "Kokoro v1.0 - full quality, most natural (350 MB)", "kokoro-multi-lang-v1_0.tar.bz2",
      "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
      "kokoro-multi-lang-v1_0", "model.onnx", 350, 300,
-     "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4"},
+     "554078e536e7f426be00f3bda601307dbc26b3baa3607af962abe61fe167c25c"},
     {"kokoro-int8", "Kokoro v1.0 - compressed, smaller and faster (132 MB)", "kokoro-int8-multi-lang-v1_0.tar.bz2",
      "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
      "kokoro-int8-multi-lang-v1_0", "model.int8.onnx", 132, 100,
-     "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653"},
+     "986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7"},
 };
 
 // Speaker numbers are those of the Kokoro v1.0 model in sherpa-onnx (read from the model's own id2speaker table).

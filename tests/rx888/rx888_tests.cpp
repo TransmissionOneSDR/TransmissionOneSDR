@@ -7,6 +7,7 @@
 #include <random>
 #include <vector>
 
+#include "hl2/rx888/receiver.hpp"
 #include "hl2/rx888/ddc.hpp"
 #include "hl2/rx888/protocol.hpp"
 
@@ -277,4 +278,29 @@ TEST_CASE("RX-888 USB enumeration runs without a device", "[rx888]") {
     CHECK(!device.IsOpen());
     CHECK(!device.Control(TestDevice(), nullptr, &error));
     CHECK(!device.StartStreaming([](std::span<const std::int16_t>) {}, &error));
+}
+
+TEST_CASE("RX-888 pipeline delivers equal batches for two receivers and reports overload", "[rx888]") {
+    using namespace hl2::rx888;
+    Pipeline pipeline(static_cast<int>(kAdcClock64M));
+    std::atomic<std::size_t> first{0}, second{0};
+    std::atomic<int> overloads{0};
+    pipeline.OnOverloadChanged([&](bool on) { if (on) ++overloads; });
+    pipeline.SetFrequencyHz(0, 7'000'000.0);
+    REQUIRE(pipeline.Start(2, [&](const Pipeline::Batch& batch) {
+        first += batch.at(0).size();
+        second += batch.at(1).size();
+    }));
+    const std::vector<std::int16_t> loud(336 * 100, std::int16_t{32700});
+    pipeline.Push(loud);
+    for (int i = 0; i < 500 && first.load() == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    pipeline.Stop();
+    CHECK(first.load() == 100);
+    CHECK(second.load() == 100);
+    CHECK(overloads.load() == 1);
+}
+
+TEST_CASE("RX-888 pipeline refuses a clock it has no plan for", "[rx888]") {
+    hl2::rx888::Pipeline pipeline(48'000'000);
+    CHECK_FALSE(pipeline.Start(1, {}));
 }

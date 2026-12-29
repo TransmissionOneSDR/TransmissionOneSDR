@@ -30,14 +30,9 @@
 
 ## Download and install
 
-Each release has two installers. Pick the one that matches your hardware:
-
-| Installer | For |
-|---|---|
-| `...-win64.exe` | A Hermes Lite 2 (or ANAN). No SDR receiver support. |
-| `...-win64-with-receivers.exe` | The same, plus SDRplay, RTL-SDR and RX-888 receivers. Tick the ones you have while installing; SDRplay also needs its Hardware API from sdrplay.com. RTL-SDR and RX-888 are **experimental** (not tried on real hardware). |
-
-The two install to the same place, so installing one replaces the other. The source of the receiver edition is on the `with-receivers` branch.
+Each release has one Windows installer. It works with a Hermes Lite 2 (or ANAN) as it is. If you also have an SDRplay, RTL-SDR or
+RX-888 receiver, tick it while installing; SDRplay also needs its Hardware API from sdrplay.com. RTL-SDR and RX-888 are
+**experimental** (not tried on real hardware).
 
 Windows 10 (version 1809 or later) or Windows 11, 64-bit. Get the installer from the repository's **Releases** page and run it, connect the radio to the same network as the PC, and start the program - it finds the radio by itself.
 

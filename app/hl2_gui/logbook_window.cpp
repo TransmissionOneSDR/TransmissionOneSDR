@@ -1,4 +1,5 @@
 #include "logbook_window.hpp"
+#include "rotator_pointing.hpp"
 #include "contact_distance.hpp"
 #include "window_options_menu.hpp"
 
@@ -32,6 +33,8 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSplitter>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
@@ -542,7 +545,14 @@ void LogbookWindow::BuildUi() {
     formOuterLayout->addWidget(buttonRow);
     formOuterLayout->addStretch();
 
-    splitter->addWidget(formGroup);
+    // The entry form scrolls, so the window can be made shorter than the form (2026-12-22, user: the long windows did not fit).
+    auto* formScroll = new QScrollArea(splitter);
+    formScroll->setWidgetResizable(true);
+    formScroll->setFrameShape(QFrame::NoFrame);
+    formScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    formScroll->setWidget(formGroup);
+    formScroll->setMinimumWidth(formGroup->minimumSizeHint().width() + formScroll->verticalScrollBar()->sizeHint().width());
+    splitter->addWidget(formScroll);
 
     // --- Table (right) ---
     auto* tableGroup = new QWidget(splitter);
@@ -993,6 +1003,13 @@ void LogbookWindow::OnTableContextMenu(const QPoint& pos) {
     QMenu menu(this);
     QAction* card = menu.addAction("Show QSL card");
     QAction* edit = menu.addAction("Edit this contact");
+    PointSpec spec;
+    if (const QTableWidgetItem* call = _logTable->item(row, 2)) {
+        spec.call = call->text();
+        spec.grid = call->data(Qt::UserRole).toString();
+    }
+    if (const QTableWidgetItem* band = _logTable->item(row, 3)) spec.band = band->text().toUpper();
+    AddPointAntennaActions(menu, spec);
     QAction* chosen = menu.exec(_logTable->viewport()->mapToGlobal(pos));
     if (chosen == card) ShowQslCardForRow(row);
     else if (chosen == edit) OnTableDoubleClicked(row, 0);
@@ -1331,7 +1348,9 @@ void LogbookWindow::RefreshTable() {
         dateItem->setData(Qt::UserRole, QVariant::fromValue<qlonglong>(q.id));
         _logTable->setItem(row, 0, dateItem);
         _logTable->setItem(row, 1, MakeReadOnlyItem(FormatQsoTime(q.timeOn)));
-        _logTable->setItem(row, 2, MakeReadOnlyItem(QString::fromStdString(q.call)));
+        auto* callItem = MakeReadOnlyItem(QString::fromStdString(q.call));
+        if (q.gridSquare.has_value()) callItem->setData(Qt::UserRole, QString::fromStdString(*q.gridSquare));   // for Point antenna
+        _logTable->setItem(row, 2, callItem);
         _logTable->setItem(row, 3, MakeReadOnlyItem(q.band.has_value() ? QString::fromStdString(*q.band) : ""));
         _logTable->setItem(row, 4, MakeReadOnlyItem(q.mode.has_value() ? QString::fromStdString(*q.mode) : ""));
         _logTable->setItem(row, 5, new SortKeyItem(q.freqKhz.has_value() ? QString::number(*q.freqKhz / 1000.0, 'f', 4) : QString(), q.freqKhz.value_or(0.0)));

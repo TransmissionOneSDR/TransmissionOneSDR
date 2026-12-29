@@ -1,6 +1,8 @@
 #include "slices_window.hpp"
 #include "look_preview.hpp"
 #include "window_options_menu.hpp"
+#include "meter_widget.hpp"
+#include "receiver_panel.hpp"
 
 #include <QCheckBox>
 #include <QActionGroup>
@@ -480,6 +482,47 @@ SlicesWindow::SlicesWindow(QWidget* parent) : QMainWindow(parent) {
     _board->add = [this] { emit AddRequested(); };
     _board->addLookMenu = [this](QMenu& menu) { AddLookMenu(menu); };
     layout->addWidget(_board);
+
+    auto* extras = new QGroupBox("Noise reduction and signal", central);
+    _extras = extras;
+    auto* extraGrid = new QGridLayout(extras);
+    extraGrid->setColumnStretch(4, 1);
+    for (int i = 0; i < kSliceCount; ++i) {
+        Extra& extra = _extra[static_cast<size_t>(i)];
+        const QString letter = SliceOverlay::Letter(i);
+        const auto tick = [&](const QString& name, const QString& tip, int column) {
+            auto* box = new QCheckBox(name, extras);
+            box->setProperty("optionsMenuText", QString("%1 (slice %2)").arg(name, letter));
+            box->setToolTip(tip);
+            extraGrid->addWidget(box, i, column);
+            connect(box, &QCheckBox::toggled, this, [this, i] {
+                if (_updating) return;
+                const Extra& e = _extra[static_cast<size_t>(i)];
+                SliceState s = _states[static_cast<size_t>(i)];
+                s.nr = e.nr->isChecked();
+                s.nr2 = e.nr2->isChecked();
+                s.nnr = e.nnr->isChecked();
+                emit StateEdited(i, s);
+            });
+            return box;
+        };
+        auto* name = new QLabel(letter, extras);
+        name->setStyleSheet(QString("color: %1; font-weight: bold;").arg(SliceOverlay::ColourFor(i).name()));
+        extraGrid->addWidget(name, i, 0);
+        extra.nr = tick("NR", "Noise reduction on this slice only: the classic kind.", 1);
+        extra.nr2 = tick("NR2", "Noise reduction on this slice only: the spectral kind, stronger on steady hiss.", 2);
+        extra.nnr = tick("NNR", "Neural noise reduction on this slice only, for speech.", 3);
+        extra.meter = new MeterWidget(extras);
+        extra.meter->SetLabel(QString("Signal %1").arg(letter));
+        extra.meter->SetKind(MeterKind::Signal);
+        extra.meter->SetRange(-133.0, -13.0);   // as RX1's S-meter
+        extra.meter->SetValueFormatter([this, i](double dbm) { return FormatSMeterReading(dbm, _states[static_cast<size_t>(i)].frequencyHz >= 30e6); });
+        extra.meter->SetValue(-133.0);
+        extra.meter->setToolTip("The strength of the signal inside this slice's filter, in S units.");
+        extraGrid->addWidget(extra.meter, i, 4);
+    }
+    extras->hide();
+    layout->addWidget(extras);
     layout->addStretch(1);
     setCentralWidget(central);
     resize(640, 520);
@@ -534,10 +577,26 @@ void SlicesWindow::SetStates(const std::array<SliceState, kSliceCount>& states, 
         row.box->setStyleSheet(row.box->styleSheet());   // (no change; keeps the colour border as built)
         (void)selected;
     }
+    for (int i = 0; i < kSliceCount; ++i) {
+        const Extra& extra = _extra[static_cast<size_t>(i)];
+        const SliceState& s = states[static_cast<size_t>(i)];
+        extra.nr->setChecked(s.nr);
+        extra.nr2->setChecked(s.nr2);
+        extra.nnr->setChecked(s.nnr);
+        for (QWidget* w : std::initializer_list<QWidget*>{extra.nr, extra.nr2, extra.nnr}) w->setEnabled(s.enabled);
+    }
     const bool anyFree = std::any_of(states.begin(), states.end(), [](const SliceState& s) { return !s.enabled; });
     _addButton->setEnabled(anyFree);
     ShowJump();
     _updating = false;
+}
+
+void SlicesWindow::SetSdrPlayExtras(bool on) {
+    if (_extras) _extras->setVisible(on);
+}
+
+void SlicesWindow::SetSignal(int index, double dbm) {
+    if (index >= 0 && index < kSliceCount) _extra[static_cast<size_t>(index)].meter->SetValue(dbm);
 }
 
 void SlicesWindow::Jump(int index) {

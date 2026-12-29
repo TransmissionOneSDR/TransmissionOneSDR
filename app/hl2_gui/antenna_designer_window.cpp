@@ -450,6 +450,60 @@ protected:
             }
             break;
         }
+        case AntennaType::JPole:
+            ground();
+            line({150, 100}, {150, 84}, supportPen);
+            line({138, 84}, {162, 84}, wirePen);
+            line({138, 84}, {138, 14}, wirePen);
+            line({162, 84}, {162, 62}, wirePen);
+            line({138, 76}, {162, 76}, feedLinePen);
+            feedDot({162, 76});
+            text({130, 34}, "long element", Qt::AlignRight);
+            text({170, 68}, "short stub", Qt::AlignLeft);
+            text({150, 6}, "J-pole: half-wave on a quarter-wave stub");
+            break;
+        case AntennaType::VerticalDipole:
+            ground();
+            line({110, 100}, {110, 20}, supportPen);
+            line({110, 20}, {150, 20}, supportPen);
+            line({150, 20}, {150, 51}, wirePen);
+            line({150, 59}, {150, 90}, wirePen);
+            line({150, 55}, {214, 55}, feedLinePen);
+            line({214, 55}, {214, 100}, feedLinePen);
+            feedDot({150, 55});
+            text({158, 34}, "top half", Qt::AlignLeft);
+            text({158, 76}, "bottom half", Qt::AlignLeft);
+            text({150, 8}, "Vertical dipole, centre fed");
+            break;
+        case AntennaType::GroundPlane:
+        case AntennaType::FiveEighthWave: {
+            ground();
+            const bool long58 = _type == AntennaType::FiveEighthWave;
+            line({150, 100}, {150, 68}, supportPen);
+            line({150, 64}, {150, long58 ? 16.0 : 30.0}, wirePen);
+            line({150, 68}, {104, 92}, wirePen);
+            line({150, 68}, {196, 92}, wirePen);
+            line({150, 68}, {128, 86}, wirePen);
+            line({150, 68}, {172, 86}, wirePen);
+            if (long58) box({141, 54, 18, 10}, "coil");
+            feedDot({150, 67});
+            text({200, 80}, "radials", Qt::AlignLeft);
+            text({150, 8}, long58 ? "5/8-wave vertical with base coil" : "Ground plane, radials sloping down");
+            break;
+        }
+        case AntennaType::SlimJim:
+            ground();
+            line({150, 100}, {150, 88}, supportPen);
+            line({140, 88}, {160, 88}, wirePen);
+            line({140, 88}, {140, 16}, wirePen);
+            line({140, 16}, {160, 16}, wirePen);
+            line({160, 16}, {160, 60}, wirePen);
+            line({160, 66}, {160, 88}, wirePen);
+            line({140, 80}, {160, 80}, feedLinePen);
+            feedDot({160, 80});
+            text({168, 63}, "gap", Qt::AlignLeft);
+            text({150, 6}, "Slim Jim: folded half-wave on a stub");
+            break;
         }
         p.setFont(QFont("Segoe UI", 7));
         p.setPen(feed);
@@ -466,6 +520,7 @@ private:
 
 QString Length(double metres) {
     const double totalInches = metres / 0.0254;
+    if (metres < 1.0) return QString("%1 mm  (%2 in)").arg(metres * 1000.0, 0, 'f', 0).arg(totalInches, 0, 'f', 2);
     const int feet = static_cast<int>(totalInches / 12.0);
     return QString("%1 m  (%2 ft %3 in)").arg(metres, 0, 'f', 2).arg(feet).arg(totalInches - feet * 12.0, 0, 'f', 1);
 }
@@ -475,7 +530,8 @@ struct DesignBand {
     double mhz;
 };
 constexpr DesignBand kDesignBands[] = {{"160 m", 1.9}, {"80 m", 3.6}, {"60 m", 5.357}, {"40 m", 7.1}, {"30 m", 10.12}, {"20 m", 14.2},
-                                 {"17 m", 18.1}, {"15 m", 21.2}, {"12 m", 24.94}, {"10 m", 28.5}, {"6 m", 50.2}};
+                                 {"17 m", 18.1}, {"15 m", 21.2}, {"12 m", 24.94}, {"10 m", 28.5}, {"6 m", 50.2},
+                                 {"4 m", 70.2}, {"2 m", 145.0}, {"70 cm", 433.0}};
 
 struct Balun {
     const char* name;
@@ -505,7 +561,8 @@ AntennaDesignerWindow::AntennaDesignerWindow(MainWindow* mainWindow, QWidget* pa
     _typeCombo = new QComboBox(left);
     for (auto type : {AntennaType::Dipole, AntennaType::InvertedV, AntennaType::EndFedHalfWave, AntennaType::OffCentreFed,
                       AntennaType::QuarterWaveVertical, AntennaType::FullWaveLoop, AntennaType::DeltaLoop, AntennaType::Yagi2, AntennaType::Yagi3,
-                      AntennaType::Moxon, AntennaType::Quad2, AntennaType::DeltaBeam2}) {
+                      AntennaType::Moxon, AntennaType::Quad2, AntennaType::DeltaBeam2, AntennaType::JPole,
+                      AntennaType::VerticalDipole, AntennaType::GroundPlane, AntennaType::FiveEighthWave, AntennaType::SlimJim}) {
         _typeCombo->addItem(hl2::antenna::TypeName(type), static_cast<int>(type));
     }
     _typeCombo->setCurrentIndex(std::max(0, _typeCombo->findData(settings.value("antennaDesigner/type", 0).toInt())));
@@ -513,6 +570,7 @@ AntennaDesignerWindow::AntennaDesignerWindow(MainWindow* mainWindow, QWidget* pa
 
     _bandCombo = new QComboBox(left);
     _bandCombo->addItem("(set frequency below)", 0.0);
+    _bandCombo->setToolTip("<qt>Sets the frequency to a usual point in a band, 160 m to 70 cm. 4 m, 2 m and 70 cm can be designed here, but the radio cannot sweep them: measure with a VHF/UHF analyzer.</qt>");
     for (const auto& b : kDesignBands) _bandCombo->addItem(b.name, b.mhz);
     form->addRow("Band:", _bandCombo);
 
@@ -524,7 +582,7 @@ AntennaDesignerWindow::AntennaDesignerWindow(MainWindow* mainWindow, QWidget* pa
         spin->setValue(settings.value("antennaDesigner/" + key, value).toDouble());
         return spin;
     };
-    _freqSpin = makeSpin(0.5, 60.0, 7.1, 3, " MHz", "freq", "The frequency the antenna is to be resonant at (the middle of the part of the band you use).");
+    _freqSpin = makeSpin(0.5, 450.0, 7.1, 3, " MHz", "freq", "The frequency the antenna is to be resonant at (the middle of the part of the band you use).");
     form->addRow("Frequency:", _freqSpin);
     _heightSpin = makeSpin(0.5, 60.0, 10.0, 1, " m", "height", "Height above ground: the dipole or loop, the inverted-V apex, or the feed point of a vertical.");
     form->addRow("Height:", _heightSpin);
@@ -698,7 +756,16 @@ void AntennaDesignerWindow::Recompute() {
     case AntennaType::Moxon:
     case AntennaType::Quad2:
     case AntennaType::DeltaBeam2:
+    case AntennaType::JPole:
+    case AntennaType::SlimJim:
         html += QString("Total wire: %1<br>").arg(Length(d.totalWireM));
+        break;
+    case AntennaType::VerticalDipole:
+        html += QString("Each half: <b>%1</b><br>Total length: %2<br>").arg(Length(d.legM), Length(d.totalWireM));
+        break;
+    case AntennaType::GroundPlane:
+    case AntennaType::FiveEighthWave:
+        html += QString("Upright: <b>%1</b><br>").arg(Length(d.legM));
         break;
     }
     for (const auto& dim : d.dimensions) html += QString("%1: <b>%2</b><br>").arg(QString::fromStdString(dim.label).toHtmlEscaped(), Length(dim.metres));

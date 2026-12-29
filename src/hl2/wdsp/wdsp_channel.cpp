@@ -432,6 +432,7 @@ std::atomic<bool> g_blockForOutputDefault{false};
 } // namespace
 
 void RxChannel::SetBlockForOutputDefault(bool block) { g_blockForOutputDefault.store(block); }
+bool RxChannel::BlockForOutputDefault() { return g_blockForOutputDefault.load(); }
 
 RxChannel::RxChannel(int channel, int sampleRate, int bufferSize)
     : RxChannel(channel, sampleRate, sampleRate, bufferSize) {}

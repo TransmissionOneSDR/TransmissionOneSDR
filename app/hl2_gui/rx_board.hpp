@@ -42,11 +42,17 @@ public:
     explicit RxBoard(QWidget* parent = nullptr);
     /// Some layouts end higher up than the tallest one: each is only as tall as what it draws.
     [[nodiscard]] static int DesignHeight(RxMeterLook look) {
-        return look == RxMeterLook::Grouped ? 260 : kDesignHeight;
+        return look == RxMeterLook::Grouped || look == RxMeterLook::Classic ? 260 : kDesignHeight;   // a board draws Grouped for Classic
     }
     QSize sizeHint() const override { return {kDesignWidth, DesignHeight(SavedRxMeterLook())}; }
     /// Sets the height from the width and the layout, for a board that follows its width.
     void FitHeight();
+    /// On a HUD: `full` is the height of the tallest layout, so that each layout keeps the same size of lettering.
+    void SetHudHeight(int full);
+    /// Told after the board has changed its own height on a HUD, so that the HUD can fit itself to it.
+    void SetRefitHandler(std::function<void()> refit) { _refit = std::move(refit); }
+    /// Another layout was picked: a board on a HUD takes that layout's height.
+    void LookChanged();
     void SetFollowWidth(bool on) { _followWidth = on; }
 
 protected:
@@ -57,6 +63,8 @@ private:
     std::deque<double> _history;
     int _receiver = 0;
     bool _followWidth = false;
+    int _hudHeight = 0;   // 0 = not on a HUD
+    std::function<void()> _refit;
 };
 
 } // namespace hl2::gui
