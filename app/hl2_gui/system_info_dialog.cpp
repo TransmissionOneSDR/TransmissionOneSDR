@@ -100,7 +100,7 @@ QList<Row> CollectRows() {
                                                        : QString("not available")};
 
     rows << Row{"System type", QString("%1-bit operating system, %2 processor").arg(QSysInfo::WordSize).arg(QSysInfo::currentCpuArchitecture())};
-    rows << Row{"Windows edition", QSysInfo::prettyProductName()};
+    rows << Row{"Operating system", QSysInfo::prettyProductName()};
 #ifdef _WIN32
     const wchar_t* ver = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     const QString version = RegistryString(HKEY_LOCAL_MACHINE, ver, L"DisplayVersion");

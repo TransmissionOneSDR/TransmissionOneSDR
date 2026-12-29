@@ -57,7 +57,11 @@ public:
     /// every existing caller's behavior unchanged.
     WasapiCapture(
         int targetSampleRate, size_t chunkSize, Callback callback, const std::string& deviceId = {},
+#ifdef _WIN32
         bool exclusive = false, int bufferMs = 100);
+#else
+        bool exclusive = false, int bufferMs = 20);   // PortAudio waits for the whole of it
+#endif
     ~WasapiCapture();
 
     WasapiCapture(const WasapiCapture&) = delete;

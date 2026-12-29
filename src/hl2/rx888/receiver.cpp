@@ -92,7 +92,11 @@ bool Receiver::Open(std::string* error) {
     };
     auto devices = UsbDevice::Enumerate();
     if (devices.empty())
+#ifdef _WIN32
         return fail("No RX-888 was found. Plug it into a USB 3 port; Windows must use the WinUSB driver for it (the free tool Zadig sets this).");
+#else
+        return fail("No RX-888 was found. Plug it into a USB 3 port.");
+#endif
     if (devices.front().productId == kBootloaderProductId) {
         std::ifstream file(_config.firmware, std::ios::binary);
         if (_config.firmware.empty() || !file)
@@ -109,8 +113,12 @@ bool Receiver::Open(std::string* error) {
             devices = UsbDevice::Enumerate();
         }
         if (devices.empty() || devices.front().productId != kRunningProductId)
+#ifdef _WIN32
             return fail("The firmware was sent but the RX-888 did not come back. It may need the WinUSB driver (Zadig) a second time, "
                         "for the device that has now appeared.");
+#else
+            return fail("The firmware was sent but the RX-888 did not come back. Unplug it, plug it in again and press Connect.");
+#endif
     }
     if (!_usb.Open(devices.front(), error)) return false;
     std::vector<std::uint8_t> reply;

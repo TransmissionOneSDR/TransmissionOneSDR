@@ -127,6 +127,7 @@ public:
     /// bursts of samples otherwise break up the audio. Tests use it too: without it Process() returns silence whenever the DSP thread has not been scheduled yet, which on a loaded
     /// machine (tests running in parallel) made output-dependent tests fail at random.
     static void SetBlockForOutputDefault(bool block);
+    [[nodiscard]] static bool BlockForOutputDefault();
 
     /// channel: index, must be unique across every open channel in the
     /// process. sampleRate: input/DSP/output rate in Hz (same value for

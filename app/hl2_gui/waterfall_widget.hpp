@@ -50,6 +50,11 @@ public:
     /// fallback default below). Has no effect while auto-level is
     /// enabled (it overwrites these every row).
     void SetColorLevels(float lowDb, float highDb);
+    /// Empties the picture (the next row starts it again).
+    void Clear() {
+        _image = QImage();
+        update();
+    }
     [[nodiscard]] float LowDb() const { return _lowDb; }
     [[nodiscard]] float HighDb() const { return _highDb; }
     [[nodiscard]] bool AutoLevelEnabled() const { return _autoLevelEnabled; }

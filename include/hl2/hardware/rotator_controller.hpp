@@ -6,9 +6,12 @@
 #include <QObject>
 #include <QString>
 
-#include "hl2/hardware/rotator_line_parser.hpp"
+#include "hl2/hardware/rotator_status.hpp"
+#include "hl2/hardware/rotator_protocol.hpp"
 
 class QSerialPort;
+class QTcpSocket;
+class QUdpSocket;
 class QTimer;
 
 // Antenna rotator control, 2026-09-28 (user: "next up is a floating
@@ -53,7 +56,16 @@ public:
     /// starts a 1s azimuth poll (rotators move on the order of a few
     /// degrees per second, unlike JumaController's own faster power/SWR
     /// telemetry - no need to poll anywhere near as often).
+    /// For the network kinds (SetProtocol) portName is "address" or "address:port", and the baud is not used.
     void Connect(const QString& portName, int baud = DefaultBaud);
+
+    /// The kind of controller (GS-232 unless set). Changing it disconnects.
+    void SetProtocol(RotatorProtocol protocol);
+    [[nodiscard]] RotatorProtocol Protocol() const { return _protocol; }
+
+    /// Antenna offset and end limits. Every heading this class takes or reports is where the antenna points.
+    void SetCalibration(const RotatorCalibration& calibration);
+    [[nodiscard]] const RotatorCalibration& Calibration() const { return _calibration; }
 
     /// Manual disconnect - suppresses auto-reconnect, same convention as
     /// JumaController::Disconnect.
@@ -66,7 +78,7 @@ public:
     [[nodiscard]] bool IsDemo() const { return _demo; }
 
     [[nodiscard]] bool IsConnected() const { return _connected; }
-    [[nodiscard]] const RotatorStatus& Current() const { return _parser.Current(); }
+    [[nodiscard]] RotatorStatus Current() const;
     /// Last azimuth actually COMMANDED via GoToAzimuth - RotatorDialWidget's
     /// own target marker reads this, distinct from Current() (where the
     /// antenna actually is right now).
@@ -77,7 +89,8 @@ public:
     /// the boundary a hand-wired MIDI/Loupedeck mapping could still reach
     /// with an unclamped value in the future, matching JumaController::
     /// SetBand/SetGain's own defensive-clamp precedent).
-    void GoToAzimuth(int degrees);
+    /// False, and nothing sent, when the end limits do not allow that heading.
+    bool GoToAzimuth(int degrees);
     /// `on` starts rotating (R), `!on` stops (A) - designed for a
     /// press-and-hold jog button's own pressed/released signals
     /// (RotatorWindow), same UX convention this app's dictate-note button
@@ -95,7 +108,12 @@ signals:
     void connectionStateChanged(bool connected);
 
 private:
-    void Send(const QString& cmd); // appends the real single "\r" terminator
+    void Send(const std::string& bytes);   // a whole command, terminator included
+    void Jog(bool on, bool clockwise);
+    void OpenNetwork(const QString& address);
+    void ReadReplies();                    // splits _rxBuffer into lines
+    void HandleHeading(int rotatorDeg);
+    void SetConnected(bool connected);
     void ScheduleReconnect();
     void HandleUnexpectedDisconnect();
     void TeardownPort();
@@ -107,7 +125,16 @@ private:
     std::unique_ptr<QSerialPort> _port;
     QTimer* _pollTimer = nullptr;
     QTimer* _reconnectTimer = nullptr;
-    RotatorLineParser _parser;
+    RotatorProtocol _protocol = RotatorProtocol::Gs232;
+    RotatorCalibration _calibration;
+    bool _azimuthKnown = false;
+    int _rotatorDeg = 0;   // the rotator's own reading
+    int _jog = 0;          // +1 clockwise, -1 counter-clockwise, 0 not jogging
+    std::unique_ptr<QTcpSocket> _tcp;
+    std::unique_ptr<QUdpSocket> _udp;
+    QString _udpHost;
+    int _udpPort = 12000;
+    int _unanswered = 0;   // UDP has no connection to drop: questions asked since the last answer
     QString _lastPortName;
     int _lastBaud = DefaultBaud;
     bool _connected = false;

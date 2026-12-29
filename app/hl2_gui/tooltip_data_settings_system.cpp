@@ -136,7 +136,7 @@ const TooltipEntry kEntries[] = {
     {"Refresh device list", "Looks again for audio devices."},
     {"Output buffer", "Speaker delay. Raise it if the sound crackles. Applies when you next connect."},
     // ---- ASIO
-    {"Backend", "Windows audio, or one ASIO driver for both speaker and microphone. Applies when you next connect."},
+    {"Backend", "The system's sound, which is all there is on Linux."},
     {"Scan for ASIO drivers", "Looks for ASIO drivers on this PC."},
     {"IN pair", "Which pair of inputs your microphone is on."},
     {"OUT pair", "Which pair of outputs your speakers are on."},

@@ -383,6 +383,21 @@ void Waterfall3DWidget::resizeGL(int, int) {}
 void Waterfall3DWidget::PushRow(const std::vector<float>& row) {
     if (row.empty() || !_historyTexture) return;
 
+    // Resample the incoming row (whatever length the caller's own
+    // spectrum width is) to this texture's fixed column count - same
+    // resampling as before the 2026-08-31 rework, just split into its own
+    // pass now so SmoothRowValues (waterfall_3d_render_utils.hpp) can run
+    // on the real dB values BEFORE they're mapped to color, not after.
+    std::vector<float> columnDb = ResampleRowPeak(row, kTextureCols); // strongest value per column, so narrow signals survive the 3840 -> 512 fit
+    if (_smoothingEnabled) columnDb = SmoothRowValues(columnDb, 1);
+    _history.Push(columnDb);
+    // Switched away from (the 2D waterfall is showing): keep the levels and leave the graphics card alone. The texture is
+    // filled again from them on the next paint.
+    if (!isVisible()) {
+        _textureStale = true;
+        return;
+    }
+
     try {
         makeCurrent();
     } catch (...) {
@@ -412,14 +427,6 @@ void Waterfall3DWidget::PushRow(const std::vector<float>& row) {
             kTextureCols, kTextureRows - 1, 1);
     }
 
-    // Resample the incoming row (whatever length the caller's own
-    // spectrum width is) to this texture's fixed column count - same
-    // resampling as before the 2026-08-31 rework, just split into its own
-    // pass now so SmoothRowValues (waterfall_3d_render_utils.hpp) can run
-    // on the real dB values BEFORE they're mapped to color, not after.
-    std::vector<float> columnDb = ResampleRowPeak(row, kTextureCols); // strongest value per column, so narrow signals survive the 3840 -> 512 fit
-    if (_smoothingEnabled) columnDb = SmoothRowValues(columnDb, 1);
-    _history.Push(columnDb);
 
     std::vector<uint8_t> rowPixels(static_cast<size_t>(kTextureCols) * 4);
     const auto gradient = Waterfall3DGradient(_isRx2);
@@ -455,6 +462,13 @@ void Waterfall3DWidget::paintGL() {
     f->glViewport(0, 0, qRound(width() * devicePixelRatioF()), qRound(height() * devicePixelRatioF())); // device pixels, not logical (125 percent scaling drew it at 80 percent)
 
     if (!_terrainProgram || !_historyTexture || _hologramVertexCount == 0) return;
+    if (_textureStale && !_history.Empty()) {   // rows arrived while hidden
+        const std::vector<std::uint8_t> pixels = _history.Pixels(_minDb, _maxDb, Waterfall3DPalette(_isRx2));
+        f->glBindTexture(GL_TEXTURE_2D, _historyTexture->textureId());
+        f->glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kTextureCols, kTextureRows, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        f->glBindTexture(GL_TEXTURE_2D, 0);
+        _textureStale = false;
+    }
     const float aspect = height() > 0 ? static_cast<float>(width()) / height() : 1.0f;
 
     _terrainProgram->bind();

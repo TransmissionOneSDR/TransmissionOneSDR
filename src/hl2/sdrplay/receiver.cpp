@@ -48,7 +48,7 @@ bool Receiver::Open(std::string* error) {
     if (d.client.IsOpen()) return true;
     const bool held = gInUse.exchange(true);
     if (held) {
-        if (error) *error = "The SDRplay receiver is already in use by this program. Stop DAB Radio, or press Disconnect in the main window.";
+        if (error) *error = "The SDRplay receiver is already in use by this program. Stop DAB Radio or the Second Receiver, or press Disconnect in the main window.";
         return false;
     }
     d.holds = true;

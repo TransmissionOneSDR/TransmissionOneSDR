@@ -181,10 +181,8 @@ void WsprRxController::RxLoop() {
         {
             std::unique_lock lock(_queueMutex);
             _queueCv.wait(lock, [this] { return !_completedSlots.empty() || _stopping.load(); });
-            if (_completedSlots.empty()) {
-                if (_stopping.load()) return;
-                continue;
-            }
+            if (_stopping.load()) return;   // no one wants what is still waiting, and whoever is closing us is waiting
+            if (_completedSlots.empty()) continue;
             slot = std::move(_completedSlots.front());
             _completedSlots.pop_front();
         }

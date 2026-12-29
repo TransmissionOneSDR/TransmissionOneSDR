@@ -168,7 +168,12 @@
 
 #include "dx_cluster_panel.hpp"
 #include "rotator_dial_widget.hpp"
+#include "rotator_map_widget.hpp"
+#include "rotator_pointing.hpp"
 #include "rotator_window.hpp"
+#include "kiwi_window.hpp"
+#include "second_receiver_window.hpp"
+#include "rig_window.hpp"
 #include "rx_spots_panel.hpp"
 #include "rx_spots_window.hpp"
 #include "digital_decodes_window.hpp"
@@ -385,6 +390,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     // Antenna rotator (2026-09-28) - same eager-construction/opt-in-connect
     // reasoning as Amplifier above.
     _rotator = std::make_unique<hl2::hardware::RotatorController>(this);
+    ApplyRotatorSetup();
+    hl2::gui::SetRotatorMenuHooks({[this] { return _rotator && _rotator->IsConnected(); }, [this](int degrees) { RotatorGoTo(degrees); }});
     connect(_rotator.get(), &hl2::hardware::RotatorController::statusUpdated, this,
             &MainWindow::OnRotatorStatusUpdated);
     connect(_rotator.get(), &hl2::hardware::RotatorController::connectionStateChanged, this,
@@ -977,6 +984,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     if (_antennaSwitchWindow) _antennaSwitchWindow->close();
     if (_amplifierWindow) _amplifierWindow->close();
     if (_rotatorWindow) _rotatorWindow->close();
+    if (_kiwiWindow) _kiwiWindow->close();
+    if (_secondReceiverWindow) _secondReceiverWindow->close();
+    if (_rigWindow) _rigWindow->close();
     if (_atr1000Window) _atr1000Window->close();
     if (_antennaAnalyzerWindow) _antennaAnalyzerWindow->close();
     if (_micWizardWindow) _micWizardWindow->close();
@@ -2893,7 +2903,12 @@ void MainWindow::UpdateHudSuspension() {
 }
 
 int MainWindow::OutputBufferMs() {
-    return std::clamp(QSettings().value("audio/outputBufferMs", 40).toInt(), 10, 500);
+#ifdef Q_OS_LINUX
+    constexpr int kDefaultMs = 20;   // the sound server adds its own block on top (2026-12-28)
+#else
+    constexpr int kDefaultMs = 40;
+#endif
+    return std::clamp(QSettings().value("audio/outputBufferMs", kDefaultMs).toInt(), 10, 500);
 }
 
 void MainWindow::QueueHudSuspensionUpdate() {
@@ -6960,7 +6975,7 @@ void MainWindow::BuildUi() {
         a->setChecked(QSettings().value(key, true).toBool());
         connect(a, &QAction::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
     };
-    addRecorderToggle("Also save as MP3", "recorder/saveMp3", "When a recording stops, makes an MP3 copy next to the WAV, at the highest quality the Windows encoder allows (up to 320 kbps; much smaller than the WAV).");
+    addRecorderToggle("Also save as MP3", "recorder/saveMp3", "When a recording stops, makes an MP3 copy next to the WAV, at the highest quality the encoder allows (up to 320 kbps; much smaller than the WAV).");
     addRecorderToggle("Keep the WAV after saving the MP3", "recorder/keepWav", "Leave this ticked to keep the full-quality WAV as well. Untick to keep only the MP3 (the WAV is deleted once the MP3 has been written successfully).");
     auto* alertsMenu = toolsMenu->addMenu("Alerts");
     auto addAlertToggle = [this, alertsMenu](const QString& text, const char* key, bool defaultOn, const QString& tip, bool* cache) {
@@ -7009,6 +7024,9 @@ void MainWindow::BuildUi() {
     showShortwaveAction->setChecked(QSettings().value("swl/showSpots", false).toBool());
     auto* showDigitalDecodesAction = viewMenu->addAction("Digital Decodes (FT8/FT4/WSPR)");
     connect(showDigitalDecodesAction, &QAction::triggered, this, [this] { ShowDigitalDecodesWindow(); });
+    connect(viewMenu->addAction("Yaesu / Icom Radio (CAT)"), &QAction::triggered, this, [this] { ShowRigWindow(); });
+    connect(viewMenu->addAction("WebSDRs"), &QAction::triggered, this, [this] { ShowKiwiWindow(); });
+    connect(viewMenu->addAction("Second Receiver"), &QAction::triggered, this, [this] { ShowSecondReceiverWindow(); });
     auto* showDabAction = viewMenu->addAction("DAB Radio (SDRplay)");
     connect(showDabAction, &QAction::triggered, this, [this] { ShowDabWindow(); });
     auto* showDigitalVoiceAction = viewMenu->addAction("Digital Voice");
@@ -9520,7 +9538,7 @@ void MainWindow::CheckForNoRadioData() {
               "Connect again.\n\nHelp > Save diagnostic report... lists what this PC sees."
             : "The radio answered, but no data is arriving from it. The usual causes:\n\n"
         "- Another program or computer is using the radio. Close it there, then Disconnect and Connect again.\n"
-        "- Windows Firewall is blocking Transmission One SDR. Allow it on both Private and Public networks.\n"
+        "- A firewall on this computer is blocking Transmission One SDR. Allow it through.\n"
         "- This PC has several network connections and the radio is on a different one. Choose it in Settings > Radio Options > Network adapter.\n\n"
         "Help > Save diagnostic report... lists what this PC sees.", QMessageBox::Ok, this);
     box->setAttribute(Qt::WA_DeleteOnClose);
@@ -20216,6 +20234,9 @@ void MainWindow::ApplyPanelAccent() {
     ReapplyPanelTheme(_antennaSwitchWindow.get());
     ReapplyPanelTheme(_amplifierWindow.get());
     ReapplyPanelTheme(_rotatorWindow.get());
+    ReapplyPanelTheme(_kiwiWindow.get());
+    ReapplyPanelTheme(_secondReceiverWindow.get());
+    ReapplyPanelTheme(_rigWindow.get());
     ReapplyPanelTheme(_atr1000Window.get());
     ReapplyPanelTheme(_antennaAnalyzerWindow.get());
     ReapplyPanelTheme(_antennaDesignerWindow.get());
@@ -20905,6 +20926,38 @@ void MainWindow::SetRxPlaybackVolume(float volume) {
     _rxPlaybackGain.store(volume, std::memory_order_relaxed);
     if (_asioDevice) _asioDevice->SetVolume(volume);
     else if (_player) _player->SetVolume(volume);
+}
+
+QString MainWindow::CurrentRxModeName() const { return _rxModeCombo->currentText().toUpper(); }
+
+void MainWindow::ShowRigWindow() {
+    if (!_rigWindow) {
+        _rigWindow = std::make_unique<RigWindow>(this);
+        ReapplyPanelTheme(_rigWindow.get());
+    }
+    _rigWindow->show();
+    _rigWindow->raise();
+    _rigWindow->activateWindow();
+}
+
+void MainWindow::ShowSecondReceiverWindow() {
+    if (!_secondReceiverWindow) {
+        _secondReceiverWindow = std::make_unique<SecondReceiverWindow>(this);
+        ReapplyPanelTheme(_secondReceiverWindow.get());
+    }
+    _secondReceiverWindow->show();
+    _secondReceiverWindow->raise();
+    _secondReceiverWindow->activateWindow();
+}
+
+void MainWindow::ShowKiwiWindow() {
+    if (!_kiwiWindow) {
+        _kiwiWindow = std::make_unique<KiwiWindow>(this);
+        ReapplyPanelTheme(_kiwiWindow.get());
+    }
+    _kiwiWindow->show();
+    _kiwiWindow->raise();
+    _kiwiWindow->activateWindow();
 }
 
 double MainWindow::CurrentFrequencyMhz() const { return _frequencyEdit->text().toDouble(); }
@@ -21768,8 +21821,7 @@ void MainWindow::TouchStepRotator(int direction, int degrees) {
     const int from = _rotatorStepMemory.From(_rotator->Current().azimuthDeg, _rotator->TargetAzimuthDeg(), now);
     const int step = degrees == 0 ? 10 : degrees;
     if (const auto heading = hl2::hardware::StepRotatorHeading(from, step, direction)) {
-        RotatorGoTo(*heading);
-        _rotatorStepMemory.Sent(*heading, now);
+        if (RotatorGoTo(*heading)) _rotatorStepMemory.Sent(*heading, now);
     } else {
         statusBar()->showMessage("Rotator: no further that way (steps stop at 0 and 359), or the step is not 1 to 99 degrees.", 5000);
     }
@@ -25505,6 +25557,25 @@ void MainWindow::OnAmplifierStatusUpdated() {
     _amplifierFanLabel->setText(s.FanSpeed >= 0 && s.FanSpeed < 4 ? kFanLabels[s.FanSpeed] : "-");
 }
 
+void MainWindow::ApplyRotatorSetup() {
+    if (!_rotator) return;
+    const QSettings settings;
+    const int kind = std::clamp(settings.value("rotator/protocol", 0).toInt(), 0, hl2::hardware::kRotatorProtocolCount - 1);
+    _rotator->SetProtocol(static_cast<hl2::hardware::RotatorProtocol>(kind));
+    hl2::hardware::RotatorCalibration calibration;
+    calibration.offsetDeg = std::clamp(settings.value("rotator/offsetDeg", 0).toInt(), -180, 180);
+    calibration.minDeg = std::clamp(settings.value("rotator/minDeg", 0).toInt(), 0, 359);
+    calibration.maxDeg = std::clamp(settings.value("rotator/maxDeg", 359).toInt(), calibration.minDeg, 359);
+    _rotator->SetCalibration(calibration);
+}
+
+void MainWindow::UpdateRotatorMap() {
+    if (!_rotatorMap || !_rotator) return;
+    const auto s = _rotator->Current();
+    _rotatorMap->SetHeading(_rotator->IsConnected() && s.azimuthKnown ? s.azimuthDeg : -1, _rotatorHasTarget ? _rotator->TargetAzimuthDeg() : -1,
+                            std::clamp(QSettings().value("rotator/beamDeg", 60).toInt(), 0, 180));
+}
+
 void MainWindow::OnRotatorConnectClicked() {
     if (!_rotator) return;
     if (_rotator->IsConnected()) {
@@ -25533,6 +25604,8 @@ void MainWindow::OnRotatorConnectionChanged(bool connected) {
         _rotatorCwButton->setEnabled(connected);
         _rotatorCcwButton->setEnabled(connected);
         _rotatorStopButton->setEnabled(connected);
+        if (_rotatorParkButton) _rotatorParkButton->setEnabled(connected);
+        UpdateRotatorMap();
         if (!connected && _rotatorDial) _rotatorDial->SetAzimuth(false, 0); // real reading is now stale - "—" until a fresh one arrives
         if (!connected && _rotatorAzimuthLabel) _rotatorAzimuthLabel->setText("—");
     }
@@ -25541,16 +25614,23 @@ void MainWindow::OnRotatorConnectionChanged(bool connected) {
 void MainWindow::OnRotatorStatusUpdated() {
     // Entirely RotatorWindow-owned widgets - same null-guard pattern.
     if (!_rotatorStatusLabel) return;
-    const auto& s = _rotator->Current();
+    const auto s = _rotator->Current();
+    UpdateRotatorMap();
     if (_rotatorDial) _rotatorDial->SetAzimuth(s.azimuthKnown, s.azimuthDeg);
     if (_rotatorAzimuthLabel) _rotatorAzimuthLabel->setText(s.azimuthKnown ? QString("%1°").arg(s.azimuthDeg) : "—");
 }
 
-void MainWindow::RotatorGoTo(int degrees) {
-    if (!_rotator) return;
-    _rotator->GoToAzimuth(degrees);
+bool MainWindow::RotatorGoTo(int degrees) {
+    if (!_rotator) return false;
+    if (!_rotator->GoToAzimuth(degrees)) {
+        statusBar()->showMessage(QString("Rotator: %1° is outside the end limits set in Settings, so it was not sent.").arg(degrees), 6000);
+        if (_rotatorStatusLabel) _rotatorStatusLabel->setText(QString("%1° is outside the rotator's limits").arg(degrees));
+        return false;
+    }
     _rotatorHasTarget = true;
     if (_rotatorDial) _rotatorDial->SetTargetAzimuth(true, _rotator->TargetAzimuthDeg());
+    UpdateRotatorMap();
+    return true;
 }
 
 hl2::gui::HudAntennaHooks MainWindow::MakeHudAntennaHooks() {
@@ -25981,7 +26061,7 @@ std::string MainWindow::DialRotatorCommand(const hl2::tci::HardwareCommand& c) {
         return {};
     }
     if (!_rotator || !_rotator->IsConnected()) return "the rotator is not connected";
-    RotatorGoTo(c.value);
+    if (!RotatorGoTo(c.value)) return "that heading is outside the rotator's limits";
     return {};
 }
 

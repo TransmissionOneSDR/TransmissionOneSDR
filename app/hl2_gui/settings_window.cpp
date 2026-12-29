@@ -109,6 +109,7 @@
 #include "hl2/protocol/metis_discovery.hpp"
 #include <QDir>
 #include <QRegularExpression>
+#include "rotator_pointing.hpp"
 #include "rotator_window.hpp"
 #include "antenna_switch_window.hpp"
 #include "atr1000_window.hpp"
@@ -7830,12 +7831,21 @@ void SettingsWindow::BuildExternalDevicesTab(QTabWidget* tabs) {
         rotatorSetupForm->setContentsMargins(m.left(), m.top() + 10, m.right(), m.bottom());
     }
     auto* rotatorIntro = new QLabel(
-        "Yaesu GS-232B over a plain serial port - the de facto standard most rotator controllers and "
-        "third-party emulators implement. Optional: only connect if you actually have a rotator; "
-        "everything else in this app works without it.",
+        "Only needed if you have a rotator. Choose the kind of controller; for the two network kinds, type "
+        "an address such as 127.0.0.1 in place of the port.",
         rotatorGroup);
     rotatorIntro->setWordWrap(true);
     rotatorSetupForm->addRow(rotatorIntro);
+    auto* rotatorKindCombo = new QComboBox(rotatorGroup);
+    rotatorKindCombo->addItems({"Yaesu GS-232 (serial)", "Hy-Gain DCU-1 / Rotor-EZ (serial)", "Easycomm II (serial)", "Hamlib rotctld (network)",
+                                "PstRotator (network)"});   // the order of RotatorProtocol
+    rotatorKindCombo->setCurrentIndex(std::clamp(QSettings().value("rotator/protocol", 0).toInt(), 0, rotatorKindCombo->count() - 1));
+    rotatorKindCombo->setToolTip("What your rotator controller speaks. Hamlib's rotctld and PstRotator are programs that drive many more kinds of rotator. Changing this disconnects.");
+    connect(rotatorKindCombo, &QComboBox::currentIndexChanged, _mainWindow, [mw = _mainWindow](int kind) {
+        QSettings().setValue("rotator/protocol", kind);
+        mw->ApplyRotatorSetup();
+    });
+    rotatorSetupForm->addRow("Type:", rotatorKindCombo);
     _mainWindow->_rotatorPortCombo = new QComboBox(rotatorGroup);
     for (const auto& info : QSerialPortInfo::availablePorts()) _mainWindow->_rotatorPortCombo->addItem(info.portName());
     _mainWindow->_rotatorPortCombo->installEventFilter(new PortListRefresher(_mainWindow->_rotatorPortCombo));
@@ -7861,6 +7871,29 @@ void SettingsWindow::BuildExternalDevicesTab(QTabWidget* tabs) {
     _mainWindow->_rotatorConnectButton = new QPushButton("Connect", rotatorGroup);
     connect(_mainWindow->_rotatorConnectButton, &QPushButton::clicked, _mainWindow, &MainWindow::OnRotatorConnectClicked);
     rotatorSetupForm->addRow(_mainWindow->_rotatorConnectButton);
+    {
+        const auto number = [this, rotatorGroup, rotatorSetupForm](const QString& label, const QString& key, int low, int high, int start,
+                                                                   const QString& tip) {
+            auto* spin = new QSpinBox(rotatorGroup);
+            spin->setRange(low, high);
+            spin->setSuffix(QString::fromUtf8("°"));
+            spin->setValue(QSettings().value(key, start).toInt());
+            spin->setToolTip(tip);
+            connect(spin, &QSpinBox::valueChanged, _mainWindow, [mw = _mainWindow, key](int value) {
+                QSettings().setValue(key, value);
+                mw->ApplyRotatorSetup();
+                mw->UpdateRotatorMap();
+                for (QWidget* widget : QApplication::allWidgets())
+                    if (auto* dial = dynamic_cast<RotatorDialWidget*>(widget)) dial->ReloadHome();
+            });
+            rotatorSetupForm->addRow(label, spin);
+        };
+        number("Antenna offset:", "rotator/offsetDeg", -180, 180, 0,
+               "Degrees added to what the rotator reads, to give where the antenna really points. Use it if the antenna was fitted turned on the mast.");
+        number("Lowest reading:", "rotator/minDeg", 0, 359, 0, "The rotator is never sent below this reading (its own scale, before the offset).");
+        number("Highest reading:", "rotator/maxDeg", 0, 359, 359, "The rotator is never sent above this reading. Keep it no lower than the lowest.");
+        number("Beam width:", "rotator/beamDeg", 0, 180, 60, "How wide your antenna's main beam is, shaded on the maps. 0 hides it.");
+    }
 
     // Demo mode (2026-10-09): a simulated rotator, so the panel can be tried or shown off with no hardware. Never saved as on.
     _mainWindow->_rotatorDemoCheck = new QCheckBox("Demo mode (simulated rotator, no hardware)", rotatorGroup);
@@ -9048,7 +9081,11 @@ void SettingsWindow::BuildAudioTab(QTabWidget* tabs) {
     auto* outputBufferSpin = new QSpinBox(devicesGroup);
     outputBufferSpin->setRange(10, 500);
     outputBufferSpin->setSuffix(" ms");
+#ifdef Q_OS_LINUX
+    outputBufferSpin->setValue(20);   // as MainWindow::OutputBufferMs
+#else
     outputBufferSpin->setValue(40);
+#endif
     PersistSpin(outputBufferSpin, "audio/outputBufferMs");
     audioForm->addRow("Output buffer:", outputBufferSpin);
     auto* audioHint = new QLabel("Applies the next time you Connect.", devicesGroup);
@@ -9101,7 +9138,7 @@ void SettingsWindow::BuildAudioTab(QTabWidget* tabs) {
     // not touch ASIO unless ASIO is the chosen backend: only the SAVED driver is listed here (no
     // enumeration), and the drivers are scanned on demand with the button below.
     _mainWindow->_audioBackendCombo = new QComboBox(audioTab);
-    _mainWindow->_audioBackendCombo->addItem("WASAPI (Output/Input above)", QString());
+    _mainWindow->_audioBackendCombo->addItem("System sound (Output/Input above)", QString());
     {
         QSettings savedBackend;
         const QString savedAsio = savedBackend.value("audio/asioDriverName").toString();
@@ -9114,7 +9151,7 @@ void SettingsWindow::BuildAudioTab(QTabWidget* tabs) {
         const auto drivers = hl2::audio::ListAsioDrivers();
         QSignalBlocker blocker(combo); // clearing must not fire currentIndexChanged (it would save "ASIO off")
         combo->clear();
-        combo->addItem("WASAPI (Output/Input above)", QString());
+        combo->addItem("System sound (Output/Input above)", QString());
         for (const auto& d : drivers)
             combo->addItem(QString("ASIO: %1").arg(QString::fromStdString(d.name)), QString::fromStdString(d.id));
         if (!current.isEmpty() && combo->findData(current) < 0) combo->addItem(QString("ASIO: %1 (not detected)").arg(current), current);
@@ -9205,6 +9242,9 @@ void SettingsWindow::BuildAudioTab(QTabWidget* tabs) {
     asioForm->addRow(asioHint);
 
     asioGroup->setLayout(asioForm);
+#ifndef _WIN32
+    asioGroup->setVisible(false);   // ASIO is Windows only
+#endif
     // Narrower, left-aligned groups (user, 2026-09-21: reduce the width of all the boxes on the Audio tab, like the
     // GUI tab). The combos inside shrink with their group.
     QGroupBox* virtualCablesGroup = BuildVirtualAudioCablesGroup(audioTab);
@@ -9572,6 +9612,15 @@ void SettingsWindow::BuildFt8Tab(QTabWidget* tabs) {
     PersistCheck(_mainWindow->_ft8FollowBandCheck, "ft8/followBand");
 
     _mainWindow->_ft8DecodeList = new QListWidget(ft8Tab);
+    hl2::gui::AttachPointAntennaMenu(_mainWindow->_ft8DecodeList, [list = _mainWindow->_ft8DecodeList](int row) {
+        hl2::gui::PointSpec spec;
+        if (const QListWidgetItem* item = list->item(row)) {
+            spec.call = item->data(Qt::UserRole).toString();   // the sender
+            const QString last = item->text().section(' ', -1, -1, QString::SectionSkipEmpty);
+            if (hl2::gui::LooksLikeGrid(last) && last != "RR73") spec.grid = last;
+        }
+        return spec;
+    });
     _mainWindow->_ft8DecodeList->setMinimumHeight(220);
     connect(_mainWindow->_ft8DecodeList, &QListWidget::itemDoubleClicked, _mainWindow, &MainWindow::OnFt8DecodeItemActivated);
     ft8Form->addRow(_mainWindow->_ft8DecodeList);
@@ -9799,6 +9848,15 @@ void SettingsWindow::BuildFt4Tab(QTabWidget* tabs) {
     PersistCheck(_mainWindow->_ft4UseRx2Check, "ft4/useRx2");
 
     _mainWindow->_ft4DecodeList = new QListWidget(ft4Tab);
+    hl2::gui::AttachPointAntennaMenu(_mainWindow->_ft4DecodeList, [list = _mainWindow->_ft4DecodeList](int row) {
+        hl2::gui::PointSpec spec;
+        if (const QListWidgetItem* item = list->item(row)) {
+            spec.call = item->data(Qt::UserRole).toString();   // the sender
+            const QString last = item->text().section(' ', -1, -1, QString::SectionSkipEmpty);
+            if (hl2::gui::LooksLikeGrid(last) && last != "RR73") spec.grid = last;
+        }
+        return spec;
+    });
     _mainWindow->_ft4DecodeList->setMinimumHeight(220);
     connect(_mainWindow->_ft4DecodeList, &QListWidget::itemDoubleClicked, _mainWindow, &MainWindow::OnFt4DecodeItemActivated);
     ft4Form->addRow(_mainWindow->_ft4DecodeList);
@@ -11282,7 +11340,7 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
 #ifdef Q_OS_WIN
         firmwareEdit->setToolTip("RX-888 only: the firmware file SDDC_FX3.img, sent to the receiver each time it has been unplugged. Needs \"RX-888 support\" ticked in the installer.");
 #else
-        firmwareEdit->setToolTip("The RX-888 is not supported on Linux yet.");
+        firmwareEdit->setToolTip("RX-888, BETA and untested on Linux, testers needed: the firmware file SDDC_FX3.img, sent to the receiver each time it has been unplugged.");
 #endif
         auto* firmwareButton = new QPushButton("Choose...", rxRow);
         firmwareButton->setToolTip("Choose the RX-888 firmware file SDDC_FX3.img.");
@@ -11302,7 +11360,11 @@ void SettingsWindow::BuildHl2OptionsTab(QTabWidget* tabs) {
             QSettings().setValue("radio/rx888Firmware", file);
         });
         connect(vgaSpin, &QSpinBox::valueChanged, vgaSpin, [](int v) { QSettings().setValue("radio/rx888Vga", v); });
+#ifdef Q_OS_WIN
         hl2Form->addRow("RX-888:", rxRow);
+#else
+        hl2Form->addRow("RX-888 (beta, untested):", rxRow);
+#endif
 
         // RTL-SDR (2026-12-22): its library, tuner gain, frequency correction and antenna power.
         auto* rtlRow = new QWidget(generalGroup);

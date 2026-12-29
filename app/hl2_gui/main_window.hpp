@@ -227,6 +227,10 @@ class AntennaSwitchWindow;
 class AmplifierWindow;
 class RotatorWindow;
 class RotatorDialWidget;
+class RotatorMapWidget;
+class KiwiWindow;
+class SecondReceiverWindow;
+class RigWindow;
 class Atr1000Window;
 class LogbookWindow;
 class WsjtxLink;
@@ -302,6 +306,8 @@ class MainWindow : public QMainWindow {
     friend class AntennaSwitchWindow;
     friend class AmplifierWindow;
     friend class RotatorWindow;
+    friend class KiwiWindow;
+    friend class SecondReceiverWindow;
     friend class Atr1000Window;
     friend class AntennaAnalyzerWindow;
     friend class AntennaDesignerWindow;
@@ -1293,7 +1299,10 @@ private slots:
     void OnAmplifierConnectionChanged(bool connected);
     void OnRotatorConnectClicked();
     void OnRotatorStatusUpdated();
-    void RotatorGoTo(int degrees);   // the Rotator window's Go and the HUD rotator's Go: sends it and marks the target on the dial
+    bool RotatorGoTo(int degrees);   // false: outside the rotator's limits, nothing sent
+    void UpdateRotatorMap();
+    void ApplyRotatorSetup();   // the kind of controller, offset and limits from Settings
+    //   // the Rotator window's Go and the HUD rotator's Go: sends it and marks the target on the dial
     void OnRotatorConnectionChanged(bool connected);
     // ATR-1000 automatic antenna tuner, 2026-08-31 - unlike Antenna
     // Switch/Amplifier above, Atr1000Controller's own I/O also runs on the
@@ -2023,6 +2032,13 @@ private:
     std::unique_ptr<AntennaSwitchWindow> _antennaSwitchWindow;
     std::unique_ptr<AmplifierWindow> _amplifierWindow;
     std::unique_ptr<RotatorWindow> _rotatorWindow;
+    std::unique_ptr<KiwiWindow> _kiwiWindow;
+    std::unique_ptr<SecondReceiverWindow> _secondReceiverWindow;
+    void ShowSecondReceiverWindow();
+    std::unique_ptr<RigWindow> _rigWindow;
+    void ShowRigWindow();
+    void ShowKiwiWindow();
+    [[nodiscard]] QString CurrentRxModeName() const;
     // Optional receiver plugins (e.g. a separate SDRplay plugin project),
     // 2026-09-14 - see include/hl2/plugin_api/ireceiver_plugin.hpp's own
     // remarks. Deliberately the only member in this whole class that can
@@ -3963,6 +3979,8 @@ private:
     // Settings' "Show Rotator panel" checkbox) - same null-guard-on-use
     // convention as every other opt-in hardware panel's own widgets.
     RotatorDialWidget* _rotatorDial = nullptr;
+    RotatorMapWidget* _rotatorMap = nullptr;
+    QPushButton* _rotatorParkButton = nullptr;
     QLabel* _rotatorAzimuthLabel = nullptr; // big numeric readout - the OTHER of the two independently toggleable display modes
     QCheckBox* _rotatorShowDialCheck = nullptr;
     QCheckBox* _rotatorShowNumericCheck = nullptr;

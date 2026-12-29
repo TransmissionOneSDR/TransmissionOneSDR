@@ -12,6 +12,23 @@
 
 namespace hl2::gui {
 
+namespace {
+
+// Lower case without accents, so "sao paulo" finds "São Paulo".
+QString Folded(const QString& text) {
+    QString out;
+    for (const QChar c : text.normalized(QString::NormalizationForm_D))
+        if (!c.isMark()) out += c.toLower();
+    return out.simplified();
+}
+
+QString CountryName(const QString& code) {
+    const QLocale::Territory territory = QLocale::codeToTerritory(code);
+    return territory == QLocale::AnyTerritory ? code : QLocale::territoryToString(territory);
+}
+
+} // namespace
+
 PlaceList::PlaceList(const QByteArray& tsv) {
     for (const QByteArray& line : tsv.split('\n')) {
         const auto f = line.split('\t');
@@ -39,16 +56,41 @@ QString PlaceList::Describe(double lat, double lon, bool wholeSquare) const {
     }
     const Place* found = largest ? largest : nearest;
     if (!found) return {};
-    const QLocale::Territory territory = QLocale::codeToTerritory(found->country);
-    const QString country = territory == QLocale::AnyTerritory ? found->country : QLocale::territoryToString(territory);
-    return QString("%1%2, %3").arg(wholeSquare ? "~" : "", found->name, country);
+    return QString("%1%2, %3").arg(wholeSquare ? "~" : "", found->name, CountryName(found->country));
 }
 
-QString PlaceForGrid(const QString& grid) {
+std::optional<FoundPlace> PlaceList::Find(const QString& text) const {
+    const int comma = text.lastIndexOf(',');
+    const QString name = Folded(comma < 0 ? text : text.left(comma));
+    QString country = comma < 0 ? QString() : Folded(text.mid(comma + 1));
+    if (country == "uk") country = "gb";
+    if (country == "usa") country = "us";
+    if (name.size() < 3) return std::nullopt;   // two letters are a call sign prefix
+    const Place* whole = nullptr;
+    const Place* start = nullptr;
+    for (const Place& p : _places) {
+        if (p.folded.isEmpty()) p.folded = Folded(p.name);
+        const bool same = p.folded == name;
+        if (!same && (name.size() < 4 || !p.folded.startsWith(name))) continue;
+        if (!country.isEmpty() && Folded(p.country) != country && !Folded(CountryName(p.country)).startsWith(country)) continue;
+        const Place*& best = same ? whole : start;
+        if (!best || p.population > best->population) best = &p;
+    }
+    const Place* found = whole ? whole : start;
+    if (!found) return std::nullopt;
+    return FoundPlace{QString("%1, %2").arg(found->name, CountryName(found->country)), found->lat, found->lon};
+}
+
+const PlaceList& ShippedPlaces() {
     static const PlaceList list = [] {
         QFile file(QCoreApplication::applicationDirPath() + "/resources/places.tsv");
         return PlaceList(file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray());
     }();
+    return list;
+}
+
+QString PlaceForGrid(const QString& grid) {
+    const PlaceList& list = ShippedPlaces();
     const QString g = grid.trimmed();
     // Looking a square up scans the whole list, and the Reporter sends a few hundred stations at once, many in the same squares: remember the answers.
     static std::mutex cacheMutex;

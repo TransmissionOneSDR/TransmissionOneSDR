@@ -2,6 +2,7 @@
 // classes as the Windows WASAPI files, under the same names, so the rest of the program is unchanged.
 
 #include "hl2/audio/audio_devices.hpp"
+#include "hl2/audio/pro_audio_thread.hpp"
 #include "hl2/audio/wasapi_capture.hpp"
 #include "hl2/audio/wasapi_player.hpp"
 #include "hl2/freedv/freedv_resampler.hpp"
@@ -9,6 +10,7 @@
 #include <portaudio.h>
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -73,7 +75,7 @@ struct Stream {
     int channels = 2;
     std::string name;
 
-    void Open(const std::string& id, bool input, int bufferMs) {
+    void Open(const std::string& id, bool input, int bufferMs, PaStreamCallback* callback = nullptr, void* user = nullptr) {
         const PaDeviceIndex device = Find(id, input);
         const PaDeviceInfo* info = Pa_GetDeviceInfo(device);
         PaStreamParameters p{};
@@ -85,7 +87,7 @@ struct Stream {
             rate = static_cast<int>(info->defaultSampleRate);
         std::lock_guard lock(LibraryMutex());
         PaError error = Pa_OpenStream(&handle, input ? &p : nullptr, input ? nullptr : &p, rate, static_cast<unsigned long>(rate / 100),
-                                      paClipOff, nullptr, nullptr);
+                                      paClipOff, callback, user);
         if (error == paNoError) error = Pa_StartStream(handle);
         if (error != paNoError) {
             if (handle) Pa_CloseStream(handle);
@@ -107,15 +109,31 @@ struct Stream {
 std::vector<AudioDeviceInfo> ListOutputDevices() { return List(false); }
 std::vector<AudioDeviceInfo> ListInputDevices() { return List(true); }
 
+// Sound goes out through PortAudio's callback: it asks for sound when the device wants it, so nothing of ours ever waits on a
+// device. (A blocking write to an unplugged one never returned, and PortAudio cannot say whether there is room to write.)
 struct WasapiPlayer::Impl {
     Library library;   // first, so that it outlives the stream
-    Stream stream;
+    std::atomic<WasapiPlayer*> owner{nullptr};   // set once the player is ready to be asked
+    Stream stream;     // after owner, so that it is closed while owner still exists
+
+    static int Fill(const void*, void* output, unsigned long frames, const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void* user) {
+        thread_local const ProAudioThread proAudio;   // the sound library's own thread
+        auto* impl = static_cast<Impl*>(user);
+        auto* out = static_cast<float*>(output);
+        WasapiPlayer* player = impl->owner.load();
+        std::fill(out, out + frames * static_cast<size_t>(impl->stream.channels), 0.0f);
+        if (!player) return paContinue;
+        const size_t filled = player->PullResampledInto(out, frames, impl->stream.channels);
+        player->_statPulledFrames += filled;
+        if (filled < frames) ++player->_statUnderrunCalls;
+        return paContinue;
+    }
 };
 
 WasapiPlayer::WasapiPlayer(int sourceSampleRate, const std::string& deviceId, bool, int sourceChannels, int bufferMs)
     : _sourceSampleRate(sourceSampleRate), _sourceChannels(sourceChannels), _impl(nullptr) {
     auto impl = std::make_unique<Impl>();
-    impl->stream.Open(deviceId, false, bufferMs);
+    impl->stream.Open(deviceId, false, bufferMs, &Impl::Fill, impl.get());
     _deviceSampleRate = impl->stream.rate;
     _deviceChannels = impl->stream.channels;
     _deviceName = impl->stream.name;
@@ -126,27 +144,15 @@ WasapiPlayer::WasapiPlayer(int sourceSampleRate, const std::string& deviceId, bo
         _resampleOut.resize(static_cast<size_t>(_sourceChannels));
     }
     _impl = impl.release();
-    _renderThread = std::thread([this] { RenderThreadMain(); });
+    _impl->owner = this;
 }
 
 WasapiPlayer::~WasapiPlayer() {
     _stopping = true;
-    if (_renderThread.joinable()) _renderThread.join();
-    delete _impl;
+    delete _impl;   // stops the stream, and with it the calls for sound
 }
 
-void WasapiPlayer::RenderThreadMain() {
-    const unsigned long frames = static_cast<unsigned long>(_deviceSampleRate / 100);   // 10 ms
-    std::vector<float> block(frames * static_cast<size_t>(_deviceChannels));
-    while (!_stopping.load()) {
-        std::fill(block.begin(), block.end(), 0.0f);
-        const size_t filled = PullResampledInto(block.data(), frames, _deviceChannels);
-        _statPulledFrames += filled;
-        if (filled < frames) ++_statUnderrunCalls;
-        const PaError error = Pa_WriteStream(_impl->stream.handle, block.data(), frames);   // waits for room: this sets the pace
-        if (error != paNoError && error != paOutputUnderflowed) Pa_Sleep(10);
-    }
-}
+void WasapiPlayer::RenderThreadMain() {}   // not used here: see Impl::Fill
 
 struct WasapiCapture::Impl {
     Library library;
@@ -171,6 +177,7 @@ WasapiCapture::~WasapiCapture() {
 }
 
 void WasapiCapture::CaptureThreadMain() {
+    const ProAudioThread proAudio;
     const unsigned long frames = static_cast<unsigned long>(_deviceSampleRate / 100);   // 10 ms
     const size_t channels = static_cast<size_t>(_deviceChannels);
     std::vector<float> block(frames * channels);
@@ -178,6 +185,11 @@ void WasapiCapture::CaptureThreadMain() {
     std::unique_ptr<hl2::freedv::Resampler> resampler;
     if (_deviceSampleRate != _targetSampleRate) resampler = std::make_unique<hl2::freedv::Resampler>(_deviceSampleRate, _targetSampleRate);
     while (!_stopping.load()) {
+        // Read only what has arrived, for the same reason as above: from an unplugged microphone nothing ever does.
+        if (Pa_GetStreamReadAvailable(_impl->stream.handle) < static_cast<signed long>(frames)) {
+            Pa_Sleep(2);
+            continue;
+        }
         const PaError error = Pa_ReadStream(_impl->stream.handle, block.data(), frames);
         if (error != paNoError && error != paInputOverflowed) {
             Pa_Sleep(10);

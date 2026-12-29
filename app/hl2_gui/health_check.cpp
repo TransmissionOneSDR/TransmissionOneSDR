@@ -188,7 +188,7 @@ void HealthCheckDialog::CheckNow() {
     const HealthState state = _read();
     const Findings pages[3] = {DiagnoseSound(state), DiagnoseTransmit(state), DiagnoseSpots(state)};
     const char* outside[3] = {
-        "Also check outside the program: Windows' volume and mixer, the speaker or headphone's own volume and cable, and the antenna. "
+        "Also check outside the program: the system's volume and mixer, the speaker or headphone's own volume and cable, and the antenna. "
         "Play a test tone, below, to try the sound path.",
         "Also check outside the program: the antenna or dummy load, the power supply, and any amplifier or relay in the way.",
         "Also check that this computer's internet connection is working."};

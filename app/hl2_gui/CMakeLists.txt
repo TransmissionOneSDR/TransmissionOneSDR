@@ -227,6 +227,13 @@ add_executable(hl2_gui WIN32
     tx_audio_check.cpp
     param_row.cpp
     rotator_window.cpp
+    rig_window.cpp
+    kiwi_window.cpp
+    kiwi_views.cpp
+    second_receiver_dsp.cpp
+    second_receiver_window.cpp
+    rotator_map_widget.cpp
+    rotator_pointing.cpp
     stats_window.cpp
     coverage_map_widget.cpp
     maps_window.cpp
@@ -329,6 +336,9 @@ if(NOT WIN32)   # Linux: the parts not ported yet are left out and answered by o
         message(STATUS "Audio files and MP3 left out: install libsndfile1-dev and libmp3lame-dev")
     endif()
     target_include_directories(hl2_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_sources(hl2_gui PRIVATE linux/device_watch.cpp)   # says when a chosen sound device has gone
+    find_library(T1_PULSE_LIBRARY pulse REQUIRED)
+    target_link_libraries(hl2_gui PRIVATE "${T1_PULSE_LIBRARY}")
 endif()
 
 # Precompiled header, 2026-12-20 - the Qt widget headers that most of the ~200 GUI files include (counted from the
@@ -468,7 +478,7 @@ if(NOT WIN32)
     if(HL2_ENABLE_LIVE_MAP)
         add_custom_command(TARGET hl2_gui POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/resources/live_map.html"
-                "$<TARGET_FILE_DIR:hl2_gui>/resources")
+                "${CMAKE_CURRENT_SOURCE_DIR}/resources/rotator_map.html" "$<TARGET_FILE_DIR:hl2_gui>/resources")
     endif()
     # The speech engine's libraries go beside the program; llama.cpp's are in a folder of their own on Ubuntu.
     set_property(TARGET hl2_gui PROPERTY BUILD_RPATH "$ORIGIN")
@@ -496,6 +506,9 @@ if(NOT WIN32)
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hl2_gui>/sdrplay"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:t1_sdrplay_helper>" "$<TARGET_FILE_DIR:hl2_gui>/sdrplay")
     endif()
+    # main.cpp tells the window manager which window lies over which.
+    find_library(HL2_XCB_LIBRARY xcb REQUIRED)
+    target_link_libraries(hl2_gui PRIVATE "${HL2_XCB_LIBRARY}")
     return()   # Linux: what follows copies Windows runtime files beside the program
 endif()
 
@@ -695,6 +708,7 @@ add_custom_command(TARGET hl2_gui POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:hl2_gui>/resources"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/live_map.html"
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/rotator_map.html"
         "$<TARGET_FILE_DIR:hl2_gui>/resources"
     COMMENT "Copying live_map.html next to hl2_gui.exe")
 

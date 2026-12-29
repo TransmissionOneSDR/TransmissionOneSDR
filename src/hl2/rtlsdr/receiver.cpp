@@ -112,10 +112,10 @@ bool Receiver::Open(std::string* error) {
         return false;
     };
 #ifdef _WIN32
-    if (_api.getDeviceCount() == 0) return fail("No RTL-SDR dongle was found. Plug it in; Windows must use the WinUSB driver for it (the free tool Zadig sets this).");
+    if (_api.getDeviceCount() == 0) return fail("No RTL-SDR dongle was found. Plug it in; your user also needs permission to use it (the librtlsdr0 package sets this up).");
     if (_api.open(&_device, 0) != 0) {
         _device = nullptr;
-        return fail("The RTL-SDR could not be opened. Is another program using it? Windows must use the WinUSB driver for it (Zadig).");
+        return fail("The RTL-SDR could not be opened. Is another program using it, or the kernel's TV driver (dvb_usb_rtl28xxu)?");
     }
 #else
     if (_api.getDeviceCount() == 0) return fail("No RTL-SDR dongle was found. Plug it in.");

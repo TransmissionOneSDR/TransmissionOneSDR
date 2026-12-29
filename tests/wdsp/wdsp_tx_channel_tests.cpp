@@ -1,3 +1,8 @@
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <thread>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -822,4 +827,31 @@ TEST_CASE("DSB transmit sends both sidebands and no carrier", "[wdsp][dsb]") {
     CHECK(lower > 0.9 * upper);
     CHECK(lower < 1.1 * upper);
     CHECK(carrier < 0.01 * upper);
+}
+
+TEST_CASE("TxChannel closes cleanly after restoring a PureSignal correction without ever transmitting", "[wdsp][puresignal]") {
+    // The restore waits for transmit audio that never comes. Closing then used to free the curves twice.
+    const auto path = std::filesystem::temp_directory_path() / "t1_ps_restore_close_test.txt";
+    {
+        std::ofstream f(path);
+        f << "correction_file_version 2\n";
+        double sum = 0.0;
+        for (const char* name : {"MAG", "COS", "SIN"}) {
+            const double y = name[0] == 'S' ? 0.0 : 1.0;
+            f << "curve " << name << "\ncurve_ema_alpha 1\ncurve_ema_alpha_lo 1\ncurve_ema_x_bnd 0\n"
+              << "curve_ema_clip 0.5 2\ncurve_ema_count 1\ncurve_ema_warmup 4\ncurve_ema_pts 256\n";
+            sum += 1.0 + 1.0 + 0.0 + 0.5 + 2.0 + 1.0 + 4.0;
+            for (int i = 0; i < 256; ++i) { f << y << '\n'; sum += y; }
+            f << "n_branches 1\nbranch 0 n_pts 2 t_mid 0\n0 1\n1 1\n";
+            sum += 1.0 + 2.0 + 1.0 + 2.0;
+        }
+        f << "checksum " << std::setprecision(17) << sum << '\n';
+    }
+    for (int pass = 0; pass < 3; ++pass) {
+        TxChannel channel(/*channel=*/10, /*sampleRate=*/48000, /*bufferSize=*/64, /*dspSize=*/4096);
+        REQUIRE(channel.RestorePureSignalCorrection(path.string()));
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));   // long enough for the restore to be waiting
+    }
+    std::filesystem::remove(path);
+    SUCCEED();
 }

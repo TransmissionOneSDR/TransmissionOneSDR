@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.23)
-project(TransmissionOneSDR VERSION 0.2.0 LANGUAGES CXX C)
+project(TransmissionOneSDR VERSION 0.2.1 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -67,7 +67,11 @@ if(NOT WIN32)
     add_library(t1_win_compat INTERFACE)
     target_include_directories(t1_win_compat INTERFACE "${T1_COMPAT_DIR}")
     target_compile_options(t1_win_compat INTERFACE "SHELL:-include ${T1_COMPAT_DIR}/t1_msvc_words.h")
-    target_link_libraries(t1_win_compat INTERFACE Threads::Threads m)
+    find_package(Qt6 REQUIRED COMPONENTS Core DBus)
+    add_library(t1_rtprio STATIC src/hl2/audio/linux_thread_priority.cpp)
+    target_include_directories(t1_rtprio PUBLIC "${CMAKE_SOURCE_DIR}/include")
+    target_link_libraries(t1_rtprio PRIVATE Qt6::Core Qt6::DBus)
+    target_link_libraries(t1_win_compat INTERFACE t1_rtprio Threads::Threads m)
 endif()
 
 add_subdirectory(third_party/wdsp)
@@ -446,7 +450,7 @@ install(FILES "${HL2_OPTIONAL_FLAG_DIR}/installed.txt" DESTINATION bin/optional 
 foreach(_dev "amplifier|Amplifier control (Juma PA100D)|Shows the Amplifier panel and settings, for a Juma PA100D amplifier. Leave unticked if you do not have one; you can turn it on later in Settings."
              "antennaSwitch|Antenna switch control|Shows the Antenna Switch panel and settings, for the DIY ESP32 antenna switch. Leave unticked if you do not have one; you can turn it on later in Settings."
              "antennaTuner|Antenna tuner control (ATR-1000)|Shows the ATR-1000 antenna tuner panel and settings. Leave unticked if you do not have one; you can turn it on later in Settings."
-             "rotator|Antenna rotator control (Yaesu GS-232B)|Shows the Rotator panel and settings, for a Yaesu GS-232B compatible rotator controller. Leave unticked if you do not have one; you can turn it on later in Settings.")
+             "rotator|Antenna rotator control|Shows the Rotator panel and settings, for Yaesu GS-232, Hy-Gain DCU-1, Easycomm II or a rotator program on the network. Leave unticked if you do not have one; you can turn it on later in Settings.")
     string(REPLACE "|" ";" _parts "${_dev}")
     list(GET _parts 0 _name)
     list(GET _parts 1 _display)

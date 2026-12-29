@@ -166,7 +166,9 @@ NeAACDecFrameInfo	hInfo;
 	}
 	   
 	if (channels == 2) {
-	   output (outBuffer, samples, sp -> aacChannelMode, sample_rate);
+//	T1: parametric stereo (psFlag) sends one channel plus stereo information,
+//	and the decoder gives two channels from it, so it counts as stereo too
+	   output (outBuffer, samples, sp -> aacChannelMode || sp -> psFlag, sample_rate);
 	}
 	else
 	if (channels == 1) {

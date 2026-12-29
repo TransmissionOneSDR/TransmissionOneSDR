@@ -51,7 +51,7 @@ void Ft4RxController::PushAudio(const float* samples, size_t count, int64_t nowE
         }
         _slotBuffer.insert(_slotBuffer.end(), resampled.begin(), resampled.end());
         // The early pass, once per slot. Not for a slot that was only joined part-way: its audio does not start at its start.
-        if (_earlyQueuedSlot != nowSlot && nowEpochMillis - nowSlot >= kEarlyDecodeMillis &&
+        if (!_listenOnly.load() && _earlyQueuedSlot != nowSlot && nowEpochMillis - nowSlot >= kEarlyDecodeMillis &&
             _slotBuffer.size() >= static_cast<size_t>(kEarlyDecodeMillis * kDecodeSampleRateHz / 1000 * 3 / 4)) {
             _earlyQueuedSlot = nowSlot;
             earlyBuffer = _slotBuffer;
@@ -65,6 +65,7 @@ void Ft4RxController::PushAudio(const float* samples, size_t count, int64_t nowE
 void Ft4RxController::FinalizeSlot(int64_t finishedSlotEpochMillis, std::vector<float> samples) {
     if (samples.empty()) return;
     std::lock_guard lock(_queueMutex);
+    if (_listenOnly.load()) _completedSlots.clear();
     _completedSlots.emplace_back(finishedSlotEpochMillis, std::move(samples));
     _queueCv.notify_one();
 }
@@ -96,10 +97,8 @@ void Ft4RxController::RxLoop() {
         {
             std::unique_lock lock(_queueMutex);
             _queueCv.wait(lock, [this] { return !_completedSlots.empty() || _stopping.load(); });
-            if (_completedSlots.empty()) {
-                if (_stopping.load()) return;
-                continue;
-            }
+            if (_stopping.load()) return;   // no one wants what is still waiting, and whoever is closing us is waiting
+            if (_completedSlots.empty()) continue;
             slot = std::move(_completedSlots.front());
             _completedSlots.pop_front();
         }

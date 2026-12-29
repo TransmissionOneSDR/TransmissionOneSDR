@@ -206,7 +206,7 @@ void CameraWindow::PollFrame() {
         const QString name = _deviceCombo->currentText();
         StopCamera();
         _view->SetMessage("The camera could not be opened.\nIt may be in use by another program, unplugged, or blocked in "
-                          "Windows Settings > Privacy > Camera.");
+                          "the computer's privacy settings.");
         _statusLabel->setText(QString("Could not open %1.").arg(name));
         return;
     }

@@ -214,7 +214,7 @@ QString MainWindow::PlayReceiverTestTone() {
         if (_rx) _rx->SetTestTone(false);
     });
     return "Playing a tone for two seconds. If you hear it, the sound path works: look at the antenna, the frequency and the radio. "
-           "If you do not, look at the volume, squelch, speaker and Windows' own mixer.";
+           "If you do not, look at the volume, squelch, speaker and the system's sound settings.";
 }
 
 void MainWindow::ShowHealthCheck() {

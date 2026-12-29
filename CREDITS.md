@@ -189,3 +189,7 @@ respective owners and are used here only to describe compatibility or to give cr
 
 ### Lucide - the optional imported button icon pack (2026-11-22)
 - **Lucide Icons and Contributors**, https://github.com/lucide-icons/lucide (ISC licence, text in `licenses/lucide-ISC.txt`). Five of its icons (plug, unplug, mic, radio-tower, audio-waveform) are built into `app/hl2_gui/button_icons.cpp` for the "Lucide" choice of Settings > GUI > Button icon pack. None of them is among the icons Lucide derived from Feather.
+
+## libusb (Linux)
+
+Used by the RX-888 helper on Linux; installed from the system, not included. LGPL-2.1-or-later. <https://libusb.info>

@@ -73,6 +73,9 @@ add_executable(hl2_tests
     hardware/amp_band_follow_tests.cpp
     dxcluster/log_servers_tests.cpp
     hardware/rotator_line_parser_tests.cpp
+    hardware/rotator_protocol_tests.cpp
+    kiwi/kiwi_tests.cpp
+    rigs/rig_protocol_tests.cpp
     hardware/atr1000_message_parser_tests.cpp
     tci/tci_access_policy_tests.cpp
     tci/tci_discovery_tests.cpp
@@ -132,6 +135,7 @@ add_executable(hl2_tests
     swl/eibi_tests.cpp
     swl/reminders_tests.cpp
     swl/calendar_events_tests.cpp
+    gui/nnr_blend_tests.cpp
     gui/spot_json_tests.cpp
     ../app/hl2_gui/spot_json.cpp
     # Weather badge (2026-08-30) - weather_forecast.cpp is the same "pure,
@@ -469,8 +473,11 @@ add_executable(hl2_widget_tests
     ../app/hl2_gui/slices_window.cpp
     ../app/hl2_gui/slice_overlay.cpp
     ../app/hl2_gui/rotator_dial_widget.cpp
+    widgets/rotator_pointing_tests.cpp
+    ../app/hl2_gui/rotator_pointing.cpp
     ../app/hl2_gui/radio_constants.cpp
     widgets/place_lookup_tests.cpp
+    widgets/receiver_list_tests.cpp
     widgets/swr_mode_strip_tests.cpp
     ../app/hl2_gui/place_lookup.cpp
     ../app/hl2_gui/caption_hud_window.cpp

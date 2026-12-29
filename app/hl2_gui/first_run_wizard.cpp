@@ -72,7 +72,7 @@ public:
         QString found;
         int recommended = 1;
         if (!report.hasRealAdapter) {
-            found = "<p>No graphics driver was found on this PC (Windows is using its basic display driver). Installing the latest graphics driver from "
+            found = "<p>No graphics driver was found on this PC (it is drawing in software). Installing the latest graphics driver from "
                     "your computer or graphics card maker is recommended.</p>";
         } else {
             const GpuAdapter& primary = report.adapters[static_cast<size_t>(report.primaryIndex)];
@@ -82,7 +82,7 @@ public:
                                                   : QString("a dedicated graphics card, %1 MB of its own memory").arg(primary.dedicatedVideoMemoryBytes / (1024ull * 1024ull)));
             int realCount = 0;
             for (const auto& a : report.adapters) if (!a.isSoftware) ++realCount;
-            if (realCount > 1) found += "<p>It has more than one graphics adapter (common on laptops); the program uses whichever Windows gives it.</p>";
+            if (realCount > 1) found += "<p>It has more than one graphics adapter (common on laptops); the program uses whichever the system gives it.</p>";
             if (!primary.isIntegrated && gpuUsable) recommended = 2;
         }
         if (!gpuUsable) found += QString("<p>GPU drawing is <b>not available</b> here: %1.</p>").arg(QString::fromStdString(reason));
@@ -226,9 +226,8 @@ public:
         form->addRow("Microphone:", _input);
         layout->addLayout(form);
         layout->addWidget(MakeText(
-            "<p>The Windows default devices are used until you choose others. If you have a professional audio interface (for example a MOTU or "
-            "Focusrite), pick its <b>ASIO</b> driver in <i>Settings &gt; Audio</i> and set the <b>buffer size</b> there (64 samples gives the lowest "
-            "delay; raise it if you hear crackles). Changes apply the next time you connect.</p>"
+            "<p>The system's default devices are used until you choose others in <i>Settings &gt; Audio</i>. Changes apply the next "
+            "time you connect.</p>"
             "<p>Once you are transmitting, the <i>TX Setup Wizard</i> (<i>Settings &gt; Transmit</i>) tunes your microphone, and the <i>RX EQ "
             "Wizard</i> (<i>Settings &gt; Receive &gt; RX1 / RX2 Graphic EQ</i>) tunes your listening.</p>", this));
         auto* open = new QPushButton("Open Settings", this);

@@ -1,7 +1,7 @@
 # t1-rtlsdr-helper and t1-rx888-helper
 
 Small programs that run an RTL-SDR dongle or an RX-888 and pass the samples to Transmission One SDR. Each is an optional part of the
-installer. They are built from this project's own receiver code (`src/hl2/rtlsdr`, `src/hl2/rx888`) and carry its licence.
+installer (on Linux the package includes both). They are built from this project's own receiver code (`src/hl2/rtlsdr`, `src/hl2/rx888`) and carry its licence.
 
 The RTL-SDR helper loads `rtlsdr.dll` (not supplied) from its own folder, or the file chosen in Settings. The RX-888 helper needs the
 firmware file `SDDC_FX3.img` (not supplied).

@@ -1,0 +1,3 @@
+# RX-888 (Cypress FX3): let the signed-in user open it without being root.
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="00f1", TAG+="uaccess", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="00f3", TAG+="uaccess", MODE="0660", GROUP="plugdev"

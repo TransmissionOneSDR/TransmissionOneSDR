@@ -169,6 +169,11 @@ add_library(hl2_ft8 STATIC
     hl2/ft8/ft4_rx.cpp
     hl2/ft8/ft8_multi.cpp
 )
+# GCC and Clang guard every complex multiply and library call for cases this decoder never meets, which made it nearly three
+# times slower on Linux than on Windows: on a busy FT8 band a slot took longer to decode than it lasts (measured 2026-12-29).
+if(NOT MSVC)
+    target_compile_options(hl2_ft8 PRIVATE -fno-math-errno -fcx-limited-range -fno-signed-zeros -fno-trapping-math)
+endif()
 target_include_directories(hl2_ft8 PUBLIC "${CMAKE_SOURCE_DIR}/include")
 
 # WSPR (2026-10-02) - a genuinely separate protocol from FT8/FT4 (Joe
@@ -405,6 +410,9 @@ if(NOT WIN32)   # Linux: the signal processing, and sound through PortAudio
     target_link_libraries(hl2_audio PRIVATE hl2_wdsp rnnoise libspecbleach hl2_freedv hl2_ft8 ${CMAKE_DL_LIBS})
     find_library(T1_PORTAUDIO_LIBRARY portaudio REQUIRED)
     target_link_libraries(hl2_audio PRIVATE ${T1_PORTAUDIO_LIBRARY})
+    target_link_libraries(hl2_audio PUBLIC t1_rtprio)
+    target_link_libraries(hl2_protocol PRIVATE t1_rtprio)
+    target_link_libraries(hl2_protocol2 PRIVATE t1_rtprio)
 endif()
 
 # External hardware controllers (2026-08-03) - Antenna Switch (ESP32,
@@ -424,7 +432,13 @@ add_library(hl2_hardware STATIC
     # Antenna rotator (2026-09-28) - Yaesu GS-232B over a plain serial
     # port, see rotator_controller.hpp's own remarks.
     hl2/hardware/rotator_line_parser.cpp
+    hl2/hardware/rotator_protocol.cpp
     hl2/hardware/rotator_controller.cpp
+    # KiwiSDR receivers over the network (receive only)
+    hl2/rigs/rig_protocol.cpp
+    hl2/kiwi/kiwi_protocol.cpp
+    hl2/kiwi/kiwi_client.cpp
+    ${CMAKE_SOURCE_DIR}/include/hl2/kiwi/kiwi_client.hpp
     # ATR-1000 automatic antenna tuner (2026-08-31) - see
     # atr1000_controller.hpp's own remarks for the real vendor
     # (ATR_Control.exe) WebSocket JSON API this talks to. Same
@@ -587,6 +601,11 @@ target_include_directories(hl2_rx888 PUBLIC "${CMAKE_SOURCE_DIR}/include")
 if(WIN32)
     target_sources(hl2_rx888 PRIVATE hl2/rx888/receiver.cpp hl2/rx888/usb_device.cpp)
     target_link_libraries(hl2_rx888 PUBLIC winusb setupapi)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBUSB REQUIRED IMPORTED_TARGET libusb-1.0)
+    target_sources(hl2_rx888 PRIVATE hl2/rx888/receiver.cpp hl2/rx888/linux_usb_device.cpp)
+    target_link_libraries(hl2_rx888 PUBLIC PkgConfig::LIBUSB)
 endif()
 
 # RTL-SDR dongles (2026-12-22): rtlsdr.dll is loaded at run time, so nothing extra is linked.

@@ -1,27 +1,47 @@
 # Transmission One SDR on Linux (experimental)
 
+## New in 0.2.1
+- **WebSDRs** (View menu): listen on KiwiSDR and UberSDR receivers over the internet, with noise reduction, FT8, FT4 and WSPR
+  decoding, stations shown on the globe, and MP3 recording.
+- **Second Receiver** (View menu): an SDRplay beside your radio. **Beta, untested: testers needed.**
+- **Yaesu / Icom radio (CAT)** (View menu): frequency, mode, signal meter, hold-to-talk and sound. **Beta, untested: testers
+  needed.** Use a dummy load for your first transmissions.
+- **RX-888** receiver on Linux. **Beta, untested: testers needed.**
+- Rotator section rebuilt, with a search by town name.
+- FT8 decoding is much faster, so a busy band no longer takes longer to decode than the slot lasts.
+- Better sound timing (thread priority, shorter buffers) and a warning when a chosen sound device is missing.
+- Fixed: a crash on closing after a PureSignal correction was restored; a memory fault in the transmit voice gate; a hang on
+  Disconnect after a sound device was unplugged; windows opening behind the receivers; speech model downloads being rejected.
+
 ## What you need
 - **A screen of at least 2560x1440** (often called 2K). The app is laid out for large screens; 1080p screens are not supported.
-- **A modern PC** with a graphics driver that provides OpenGL 3.3. Live translation and speech recognition need a good deal of processor power on top.
-- **Ubuntu 26.04** (below). This package does not run on Windows; Windows has its own installer.
+- **A modern PC** with a graphics driver that provides OpenGL 3.3. Live translation and speech recognition need a good deal of
+  processor power on top.
+- **Ubuntu 26.04**. This package does not run on Windows; Windows has its own installer.
 
 ## Install
 For **Ubuntu 26.04** on a 64-bit Intel or AMD PC. Other versions and ARM will not install this package.
 Download the `.deb`, then in the folder it is in:
 
-    sudo apt install ./transmission-one-sdr_0.2.0_amd64.deb
+    sudo apt install ./transmission-one-sdr_0.2.1_amd64.deb
 
 It needs an internet connection, to fetch the libraries it uses.
 
-- **Serial accessories** (amplifier, antenna switch, rotator): `sudo usermod -aG dialout $USER`, then restart.
+- **Serial accessories and Yaesu / Icom radios:** `sudo usermod -aG dialout $USER`, then restart.
 - **SDRplay:** also install SDRplay's API for Linux (3.15 or a later 3.x) from sdrplay.com.
+- **RTL-SDR:** install `librtlsdr0` if it was not installed with the package.
+- **RX-888:** plug it in after installing, and choose its firmware file `SDDC_FX3.img` in Settings > Radio Options.
 
 ## Tried so far (one mini PC, Ubuntu 26.04)
-Working: Hermes Lite 2 receive, transmit and PureSignal; SDRplay RSP1 receiver; DAB; DeepFilter noise reduction; web maps; an amplifier on a serial port.
+Working: Hermes Lite 2 receive, transmit and PureSignal; SDRplay RSP1A and RSP1B; WebSDRs; DAB; DeepFilter noise reduction;
+web maps; an amplifier on a serial port.
 
-Not tried with real hardware: RTL-SDR. Some SDRplay decoder windows have not been tried either.
+**Beta, untested, testers needed:** Second Receiver, Yaesu / Icom control, RX-888. RTL-SDR has not been tried with real
+hardware either, and nor have some SDRplay decoder windows.
 
-Not on Linux: RX-888, built-in live streaming (use OBS Studio), camera and video backgrounds, capturing other windows, ASIO.
+Please report what works and what does not: open an issue on GitHub, or use Help > Report a problem.
+
+Not on Linux: built-in live streaming (use OBS Studio), camera and video backgrounds, capturing other windows, ASIO.
 DMR voice is not included.
 
 ## Build from source

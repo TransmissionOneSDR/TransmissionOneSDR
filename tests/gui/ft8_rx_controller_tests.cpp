@@ -147,3 +147,42 @@ TEST_CASE("Ft8RxController decodes early, then adds only what the complete slot 
     CHECK(passes[1].empty());                                        // the same station is not reported twice
     CHECK(done[1] == 15);
 }
+
+// Changing decode mode in WebSDRs once froze the window while a backlog of decodes was worked through (2026-12-29).
+TEST_CASE("Ft8RxController drops slots still waiting when it is closed", "[ft8][gui]") {
+    const std::vector<float> noise(12000 * 14, 0.01f);
+    const float silence = 0.0f;
+    const auto start = std::chrono::steady_clock::now();
+    {
+        Ft8RxController controller(12000);
+        for (int slot = 0; slot < 20; ++slot) controller.PushAudio(noise.data(), noise.size(), slot * 15000 + 500);
+        controller.PushAudio(&silence, 1, 20 * 15000 + 500);
+    }
+    // At most the one decode already running; twenty of them would take far longer.
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(30));
+}
+
+TEST_CASE("Ft8RxController only listening makes no early pass", "[ft8][gui]") {
+    StandardMessageFields fields;
+    fields.call1 = "CQ";
+    fields.call2 = "K1JT";
+    fields.gridOrReport = "FN20";
+    const auto audio = BuildTransmission(fields, 1650.0f, 12000.0f);
+
+    Ft8RxController controller(12000);
+    controller.SetListenOnly();
+    controller.SetFrequencySearchRange(1500.0, 1800.0, 3.125);
+    controller.SetTimeSearchWindow(0.5, 0.02);
+    DecodeWaiter waiter;
+    controller.SetDecodeCallback([&waiter](std::vector<Ft8Decode> d) { waiter.OnDecode(std::move(d)); });
+
+    // Past the time of the early pass, with the slot still open.
+    const float silence = 0.0f;
+    controller.PushAudio(audio.data(), audio.size(), 500);
+    controller.PushAudio(&silence, 1, 13800);
+    CHECK_FALSE(waiter.WaitFor(3));
+
+    controller.PushAudio(&silence, 1, 15500);
+    REQUIRE(waiter.WaitFor(20));
+    CHECK(waiter.result.has_value());
+}

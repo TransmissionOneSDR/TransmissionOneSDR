@@ -88,9 +88,9 @@ QString DescribeClockCheck(const ClockCheckResult& result) {
     const QString amount = QString::number(std::abs(ms), 'f', std::abs(ms) < 100 ? 0 : 0) + " ms";
     if (std::abs(ms) < 300) return "PC clock is accurate (within " + amount + ").";
     const QString direction = ms > 0 ? "slow" : "fast";
-    if (std::abs(ms) < 1000) return "PC clock is " + amount + " " + direction + " - close to the limit; consider syncing it (Windows: Settings > Time & language > Date & time > Sync now).";
+    if (std::abs(ms) < 1000) return "PC clock is " + amount + " " + direction + " - close to the limit; consider syncing it (Settings > System > Date & Time > Automatic Date & Time).";
     return "PC clock is " + QString::number(std::abs(result.offsetSeconds), 'f', 1) + " s " + direction +
-           " - too far out for WSPR, FT8 and FT4. Sync it (Windows: Settings > Time & language > Date & time > Sync now).";
+           " - too far out for WSPR, FT8 and FT4. Sync it (Settings > System > Date & Time > Automatic Date & Time).";
 }
 
 } // namespace hl2::gui

@@ -92,7 +92,7 @@ bool ObsMicWindow::StorePassword(const QString& password, QString* error) {
     file.write(blob.toHex());
     return true;
 #else
-    if (error) *error = "passwords are only kept on Windows";
+    if (error) *error = "saving the password is not available on Linux yet";
     return false;
 #endif
 }

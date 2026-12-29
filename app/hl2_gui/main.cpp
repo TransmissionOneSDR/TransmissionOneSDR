@@ -55,6 +55,9 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #else
 #include <QDockWidget>
 #include <QWindow>
+#ifdef Q_OS_LINUX
+#include <xcb/xcb.h>
+#endif
 #include <QMainWindow>
 #include <QDir>
 #include <QLockFile>
@@ -77,6 +80,9 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "gpu_detection.hpp"
 #include "main_window.hpp"
 #include "front_guard.hpp"
+#ifndef _WIN32
+#include "linux/device_watch.hpp"
+#endif
 #include "accessibility_auto_namer.hpp"
 #include "tooltip_catalog.hpp"
 #include <QDesktopServices>
@@ -693,30 +699,68 @@ void SaveAllWindowPictures(const QString& folder) {
 #ifdef Q_OS_LINUX
 namespace {
 // The floating receivers are kept above the main window, and with it above the other windows opened from there, so
-// Settings and the rest could not be seen (user, 2026-12-27). Each opened window is told it belongs in front of the
-// receiver it covers most. The receivers themselves are left alone: changing them gave a black window.
+// Settings and the rest could not be seen (user, 2026-12-27). Each window is told it belongs in front of the receiver
+// it covers most, and again whenever a receiver is shown or clicked: a window may be moved from one to the other, or
+// have opened before there was a receiver. The receivers themselves are left alone: changing them gave a black window.
 class InFrontOfReceivers : public QObject {
 public:
-    using QObject::QObject;
+    explicit InFrontOfReceivers(QObject* parent) : QObject(parent) {
+        // At start-up windows open before the receivers float, with no event to say when they do.
+        auto* timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, [] {
+            for (QWidget* widget : QApplication::topLevelWidgets())
+                if (widget->isVisible() && Belongs(widget)) Place(widget, nullptr, false);
+        });
+        timer->start(500);
+    }
     bool eventFilter(QObject* object, QEvent* event) override {
-        if (event->type() != QEvent::Show || !object->isWidgetType()) return false;
+        const QEvent::Type what = event->type();
+        if ((what != QEvent::Show && what != QEvent::WindowActivate) || !object->isWidgetType()) return false;
         auto* widget = static_cast<QWidget*>(object);
-        const Qt::WindowType type = widget->windowType();
-        if (!widget->isWindow() || (type != Qt::Window && type != Qt::Dialog)) return false;   // not HUDs, menus or tips
-        if (qobject_cast<QDockWidget*>(widget) || qobject_cast<QMainWindow*>(widget) && !widget->parentWidget()) return false;
-        // After Qt has finished showing it, so that its own choice of parent is in place.
-        QTimer::singleShot(0, widget, [widget] { Place(widget); });
+        if (!widget->isWindow()) return false;
+        // After Qt has finished, so that its own choice of parent is in place.
+        if (qobject_cast<QDockWidget*>(widget)) {
+            QTimer::singleShot(0, widget, [widget] {
+                for (QWidget* other : QApplication::topLevelWidgets())
+                    if (Belongs(other)) Place(other, widget);
+            });
+        } else if (what == QEvent::Show && Belongs(widget)) {
+            widget->setProperty(kAppliedFor, QVariant());
+            QTimer::singleShot(0, widget, [widget] { Place(widget, nullptr); });
+        }
         return false;
     }
 
 private:
-    static void Place(QWidget* widget) {
+    // Windows, dialogs and HUDs. Not menus, tips, overlays clicks pass through, or what already stays on top.
+    static bool Belongs(QWidget* widget) {
+        const Qt::WindowType type = widget->windowType();
+        if (type != Qt::Window && type != Qt::Dialog && type != Qt::Tool) return false;
+        if (widget->windowFlags() & (Qt::WindowTransparentForInput | Qt::WindowStaysOnTopHint)) return false;
+        return !qobject_cast<QDockWidget*>(widget) && !qobject_cast<hl2::gui::MainWindow*>(widget);
+    }
+
+    static bool IsReceiver(QWidget* widget) {
+        return qobject_cast<QDockWidget*>(widget) && widget->isWindow() && widget->isVisible() && widget->windowHandle();
+    }
+
+    // `clicked`: the receiver just shown or clicked, for the windows lying over it; null picks the one covered most.
+    // `again`: also move a window already tied to the other receiver.
+    static void Place(QWidget* widget, QWidget* clicked, bool again = true) {
         QWindow* window = widget->windowHandle();
         if (!window || !widget->isVisible()) return;
         QWidget* receiver = nullptr;
+        if (clicked) {
+            if (!IsReceiver(clicked) || !clicked->geometry().intersects(widget->geometry())) return;
+            receiver = clicked;
+        }
+        const QWindow* parent = window->transientParent();
+        bool free = !parent;
         qint64 most = -1;
         for (QWidget* other : QApplication::topLevelWidgets()) {
-            if (!qobject_cast<QDockWidget*>(other) || !other->isVisible() || !other->windowHandle()) continue;
+            if (parent && other->windowHandle() == parent)
+                free = (again && qobject_cast<QDockWidget*>(other)) || qobject_cast<hl2::gui::MainWindow*>(other);
+            if (clicked || !IsReceiver(other)) continue;
             const QRect common = other->geometry().intersected(widget->geometry());
             const qint64 area = common.isEmpty() ? 0 : qint64(common.width()) * common.height();
             if (area > most) {
@@ -724,12 +768,55 @@ private:
                 receiver = other;
             }
         }
-        if (!receiver) return;
-        // A dialog that belongs to another window stays with that window.
-        QWindow* parent = window->transientParent();
-        auto* parentWidget = widget->parentWidget() ? widget->parentWidget()->window() : nullptr;
-        const bool ofMain = !parent || (parentWidget && qobject_cast<QMainWindow*>(parentWidget) && !parentWidget->parentWidget());
-        if (ofMain) window->setTransientParent(receiver->windowHandle());
+        // A dialog or web page belonging to some other window stays with that window.
+        if (!free || !receiver) {
+            // Tied to a receiver already, perhaps by Qt itself: the receiver still has to be refreshed once.
+            for (QWidget* other : QApplication::topLevelWidgets())
+                if (parent && other->windowHandle() == parent && IsReceiver(other)) Apply(widget, other);
+            return;
+        }
+        window->setTransientParent(receiver->windowHandle());
+        // Qt only passes this on when a window is next shown, so an open window is told to the window manager here.
+        if (auto* x11 = qApp->nativeInterface<QNativeInterface::QX11Application>()) {
+            const xcb_window_t above = static_cast<xcb_window_t>(receiver->winId());
+            xcb_change_property(x11->connection(), XCB_PROP_MODE_REPLACE, static_cast<xcb_window_t>(widget->winId()),
+                                XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WINDOW, 32, 1, &above);
+            xcb_flush(x11->connection());
+        }
+        Apply(widget, receiver);
+    }
+
+    static constexpr const char* kAppliedFor = "t1FrontAppliedFor";
+    static constexpr const char* kPending = "t1FrontRefreshPending";
+
+    // GNOME notes which windows belong in front of a receiver but does not reorder them until the receiver's own link to
+    // the main window changes (seen on the mini PC, 2026-12-28). So that link is taken off and put straight back, once for
+    // each window and receiver. Only the window manager's property is touched: Qt and the receiver's picture are not.
+    static void Apply(QWidget* widget, QWidget* receiver) {
+        const qulonglong id = static_cast<qulonglong>(receiver->winId());
+        if (widget->property(kAppliedFor).toULongLong() == id) return;
+        widget->setProperty(kAppliedFor, id);
+        if (receiver->property(kPending).toBool()) return;   // several windows at once need only one refresh
+        receiver->setProperty(kPending, true);
+        QTimer::singleShot(300, receiver, [receiver] {
+            receiver->setProperty(kPending, false);
+            auto* x11 = qApp->nativeInterface<QNativeInterface::QX11Application>();
+            QWindow* window = receiver->windowHandle();
+            if (!x11 || !window || !window->transientParent() || !receiver->isVisible()) return;
+            const xcb_window_t self = static_cast<xcb_window_t>(receiver->winId());
+            xcb_delete_property(x11->connection(), self, XCB_ATOM_WM_TRANSIENT_FOR);
+            xcb_flush(x11->connection());
+            // A moment apart, or the window manager reads only the final value and sees no change.
+            QTimer::singleShot(200, receiver, [receiver] {
+                auto* x11 = qApp->nativeInterface<QNativeInterface::QX11Application>();
+                QWindow* window = receiver->windowHandle();
+                if (!x11 || !window || !window->transientParent()) return;
+                const xcb_window_t above = static_cast<xcb_window_t>(window->transientParent()->winId());
+                xcb_change_property(x11->connection(), XCB_PROP_MODE_REPLACE, static_cast<xcb_window_t>(receiver->winId()),
+                                    XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WINDOW, 32, 1, &above);
+                xcb_flush(x11->connection());
+            });
+        });
     }
 };
 }  // namespace
@@ -984,6 +1071,9 @@ int main(int argc, char** argv) {
     }
     hl2::gui::MainWindow window;
     window.show();
+#ifndef _WIN32
+    new hl2::gui::DeviceWatch(&window);
+#endif
     new hl2::gui::FrontGuard(&window);   // HUDs and the like never lie over a menu, or over Settings and other windows in use
     if (!loupedeckMessage.isEmpty()) {   // before the other start-up notices are timed, so two dialogs never stack
         QMessageBox::information(&window, "Loupedeck CT set-up", loupedeckMessage);

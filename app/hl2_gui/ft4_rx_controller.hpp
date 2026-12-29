@@ -53,6 +53,10 @@ public:
     void SetFrequencySearchRange(double minHz, double maxHz, double stepHz);
     void SetTimeSearchWindow(double windowSeconds, double stepSeconds);
 
+    // For listening only, with nothing to reply to: no early pass, and a slot still waiting when the next one ends is dropped, so a
+    // slow decode skips slots instead of falling further and further behind.
+    void SetListenOnly() { _listenOnly.store(true); }
+
 private:
     void RxLoop();
     void FinalizeSlot(int64_t finishedSlotEpochMillis, std::vector<float> samples);
@@ -88,6 +92,7 @@ private:
 
     std::thread _thread;
     std::atomic<bool> _stopping{false};
+    std::atomic<bool> _listenOnly{false};
 };
 
 } // namespace hl2::gui
